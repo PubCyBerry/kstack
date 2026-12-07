@@ -1,0 +1,8 @@
+{
+  "name": "kstack",
+  "version": "0.1.0",
+  "description": "개인 작업 방식에 맞춘 Claude Code 워크플로 skill 모음",
+  "author": {
+    "name": "PubCyBerry"
+  }
+}
