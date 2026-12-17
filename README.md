@@ -17,7 +17,3 @@ claude plugin install kstack@kstack
 | `plugins/kstack/.claude-plugin/plugin.json` | 플러그인 매니페스트 |
 | `plugins/kstack/skills/` | skill. 추가 예정 |
 | `plugins/kstack/agents/` | subagent. 추가 예정 |
-
-## 출처
-
-pstack에서 가져온 파일에는 원본의 MIT 저작권 고지를 함께 둡니다.
