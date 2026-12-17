@@ -3,11 +3,11 @@
 Thumbs.db
 desktop.ini
 
-# 편집기
+# Editors
 .vscode/
 .idea/
 *.swp
 *~
 
-# Claude Code 로컬 설정
+# Claude Code local settings
 .claude/settings.local.json

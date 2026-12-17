@@ -1,19 +1,19 @@
 # kstack
 
-Personal plugins for agent such as claude code, codex etc.
+Personal plugins for coding agents such as Claude Code and Codex.
 
-## 설치
+## Installation
 
 ```bash
 claude plugin marketplace add PubCyBerry/kstack
 claude plugin install kstack@kstack
 ```
 
-## 구조
+## Structure
 
-| 경로 | 내용 |
+| Path | Description |
 |---|---|
-| `.claude-plugin/marketplace.json` | 마켓플레이스 정의 |
-| `plugins/kstack/.claude-plugin/plugin.json` | 플러그인 매니페스트 |
-| `plugins/kstack/skills/` | skill. 추가 예정 |
-| `plugins/kstack/agents/` | subagent. 추가 예정 |
+| `.claude-plugin/marketplace.json` | Marketplace definition |
+| `plugins/kstack/.claude-plugin/plugin.json` | Plugin manifest |
+| `plugins/kstack/skills/` | Skills (coming soon) |
+| `plugins/kstack/agents/` | Subagents (coming soon) |

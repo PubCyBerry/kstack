@@ -1,19 +1,19 @@
-# 줄바꿈은 저장소와 워킹트리 모두 LF로 통일한다.
-# core.autocrlf가 켜진 Windows에서도 LF로 체크아웃되므로, WSL이나 원격 Linux와 같은 파일을 쓴다.
+# Normalize line endings to LF in both the repository and the working tree.
+# Files check out as LF even on Windows with core.autocrlf enabled, so WSL and remote Linux see the same files.
 * text=auto eol=lf
 
-# 셸 스크립트와 git hook은 CRLF면 실행되지 않으므로, 자동 판정에 맡기지 않고 LF로 고정한다.
+# Shell scripts and git hooks fail to run with CRLF, so pin them to LF instead of relying on auto-detection.
 *.sh        text eol=lf
 *.bash      text eol=lf
 .githooks/* text eol=lf
 
-# Windows 스크립트는 CRLF를 유지한다.
-# cmd.exe는 LF인 배치 파일에서 레이블을 찾지 못할 수 있고, PowerShell 스크립트의 서명은 줄바꿈이 바뀌면 무효가 된다.
+# Keep CRLF for Windows scripts.
+# cmd.exe may fail to find labels in LF batch files, and PowerShell script signatures break when line endings change.
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
 
-# 바이너리는 줄바꿈 변환, diff, 병합에서 제외한다. 자동 판정이 텍스트로 오인하는 경우를 막는다.
+# Exclude binaries from line ending conversion, diff, and merge, so auto-detection never mistakes them for text.
 *.png  binary
 *.jpg  binary
 *.jpeg binary
@@ -26,8 +26,8 @@
 *.docx binary
 *.pptx binary
 
-# 락 파일은 GitHub의 PR diff에서 접힌 상태로 표시한다.
-# -diff는 쓰지 않는다. 의존성 변경이 git diff와 리뷰에서 보여야 한다.
+# Collapse lock files in GitHub PR diffs.
+# Do not use -diff: dependency changes must stay visible in git diff and reviews.
 uv.lock           linguist-generated=true
 package-lock.json linguist-generated=true
 pnpm-lock.yaml    linguist-generated=true

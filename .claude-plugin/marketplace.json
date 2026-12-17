@@ -7,10 +7,10 @@
     {
       "name": "kstack",
       "source": "./plugins/kstack",
-      "description": "개인 작업 방식에 맞춘 Claude Code 워크플로 skill 모음"
+      "description": "Personal workflow skills and subagents for coding agents"
     }
   ],
   "metadata": {
-    "description": "kstack 플러그인 배포용 마켓플레이스"
+    "description": "Marketplace for distributing the kstack plugin"
   }
 }
