@@ -15,5 +15,5 @@ claude plugin install kstack@kstack
 |---|---|
 | `.claude-plugin/marketplace.json` | Marketplace definition |
 | `plugins/kstack/.claude-plugin/plugin.json` | Plugin manifest |
-| `plugins/kstack/skills/` | Skills (coming soon) |
-| `plugins/kstack/agents/` | Subagents (coming soon) |
+| `plugins/kstack/skills/` | Skills |
+| `plugins/kstack/agents/` | Subagents |
