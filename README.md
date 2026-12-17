@@ -1,6 +1,6 @@
 # kstack
 
-개인 작업 방식에 맞춘 Claude Code 플러그인입니다. [pstack](https://github.com/cursor/plugins/tree/main/pstack)(MIT, Lauren Tan)에서 필요한 skill을 골라 Claude Code에 맞게 고쳐 담습니다.
+Personal plugins for agent such as claude code, codex etc.
 
 ## 설치
 
