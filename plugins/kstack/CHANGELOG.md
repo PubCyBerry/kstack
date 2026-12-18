@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/PubCyBerry/kstack/compare/v0.2.0...v0.2.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **repo-scaffold:** 스테이징 기준 색인 검사와 마커 검증 ([#4](https://github.com/PubCyBerry/kstack/issues/4)) ([0e48411](https://github.com/PubCyBerry/kstack/commit/0e48411140ace9d4b25c62e9f45cef22a7927ef8))
+
 ## [0.2.0](https://github.com/PubCyBerry/kstack/compare/v0.1.0...v0.2.0) (2026-12-18)
 
 
