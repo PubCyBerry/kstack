@@ -126,6 +126,29 @@ git -C "$gh" add -A
 git -C "$gh" commit -q -m "docs: add release" > /dev/null 2>&1 || fail "the commit is still blocked after the index was regenerated"
 ok "the pre-commit hook regenerates a stale index and stops the commit once"
 
+# hook이 고쳐준 색인을 스테이징하지 않고 다시 커밋해도 낡은 색인이 커밋되면 안 된다.
+cat > "$gh/docs/standards/faq.md" << 'EOF'
+---
+type: Standard
+title: FAQ
+description: Frequently asked questions.
+---
+EOF
+git -C "$gh" add docs/standards/faq.md
+if git -C "$gh" commit -q -m "docs: add faq" > /dev/null 2>&1; then fail "committed with a stale index (faq)"; fi
+if git -C "$gh" commit -q -m "docs: add faq" > /dev/null 2>&1; then fail "committed the stale index without staging the regenerated one"; fi
+git -C "$gh" add -A
+git -C "$gh" commit -q -m "docs: add faq" > /dev/null 2>&1 || fail "the commit is still blocked after staging the regenerated index"
+ok "the pre-commit hook checks the staged index, not the working tree"
+
+# 시작 마커만 두 번 있고 종료 마커가 없으면 원본을 건드리지 않고 실패해야 한다.
+cp "$gh/AGENTS.md" "$WORK/agents.bak"
+printf '# A\n\n<!-- DOC-INDEX:START -->\n<!-- DOC-INDEX:START -->\n\nkeep-me\n' > "$gh/AGENTS.md"
+if (cd "$gh" && bash scripts/doc-index.sh) > /dev/null 2>&1; then fail "accepted duplicated start markers without an end marker"; fi
+grep -qxF 'keep-me' "$gh/AGENTS.md" || fail "doc-index.sh rewrote AGENTS.md despite invalid markers"
+cp "$WORK/agents.bak" "$gh/AGENTS.md"
+ok "doc-index.sh rejects invalid markers without touching AGENTS.md"
+
 # --- gitlab 형식 -------------------------------------------------------------------
 
 gl="$(new_repo gl)"
