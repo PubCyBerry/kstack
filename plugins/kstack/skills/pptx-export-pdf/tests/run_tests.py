@@ -11,6 +11,7 @@ Windows, PowerPoint, Chrome 또는 Edge, uv가 있어야 한다. 없으면 건�
 """
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -55,8 +56,8 @@ def squeeze(text):
     return "".join(ch for ch in unicodedata.normalize("NFKC", text) if not ch.isspace())
 
 
-def run(*args):
-    done = subprocess.run(["uv", "run", "-q", str(TOOL), *map(str, args)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+def run(*args, env=None):
+    done = subprocess.run(["uv", "run", "-q", str(TOOL), *map(str, args)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
     return done.returncode, done.stdout + done.stderr
 
 
@@ -164,6 +165,22 @@ def main():
         shutil.copyfile(svg, spaced)
         code, _ = run("export", spaced)
         expect(code == 0 and spaced.with_suffix(".pdf").exists(), "a path with spaces and Korean works, and the PDF lands next to the deck")
+
+        import win32file
+
+        temp = work / "temp"
+        temp.mkdir()
+        locked = out / "locked.pdf"
+        shutil.copyfile(out / "svg-body.pdf", locked)
+        before = locked.read_bytes()
+        handle = win32file.CreateFile(str(locked), win32file.GENERIC_READ, 0, None, win32file.OPEN_EXISTING, 0, None)
+        try:
+            code, log = run("export", svg, "-o", locked, "--overwrite", env={**os.environ, "TEMP": str(temp), "TMP": str(temp)})
+        finally:
+            handle.Close()
+        left = [p.name for p in temp.iterdir() if p.name.startswith("pptx-pdf-")]
+        expect(code == 1 and "cannot write" in log and locked.read_bytes() == before, "a PDF that a viewer holds open is reported, not half written")
+        expect(not left, f"a failed export leaves no temporary folder {left or ''}".rstrip())
 
         office = start_powerpoint(win32com.client)
         try:

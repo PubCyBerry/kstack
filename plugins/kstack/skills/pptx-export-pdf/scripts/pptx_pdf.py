@@ -31,6 +31,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
@@ -58,6 +59,19 @@ MIN_IMAGE_DPI = 150
 
 class Fail(Exception):
     pass
+
+
+def release_frames(error):
+    """예외와 그 원인의 traceback이 붙든 지역 변수를 놓는다.
+
+    PyMuPDF 안에서 난 예외의 frame은 문서를 붙들고 있어, 문서를 닫아도 임시 폴더의 파일이 잠긴 채로 남는다.
+    PowerPoint도 COM 참조가 남아 있는 동안에는 종료하지 않는다.
+    """
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        traceback.clear_frames(error.__traceback__)
+        error = error.__cause__ or error.__context__
 
 
 class Parser(argparse.ArgumentParser):
@@ -767,14 +781,24 @@ def export(args):
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(args.keep_work).resolve() if args.keep_work else Path(tempfile.mkdtemp(prefix="pptx-pdf-"))
     work.mkdir(parents=True, exist_ok=True)
+    opened = []
     try:
-        return run_export(args, deck, out, work, pymupdf, Image)
+        return run_export(args, deck, out, work, opened, pymupdf, Image)
+    except BaseException as error:
+        release_frames(error)
+        raise
     finally:
+        for item in reversed(opened):
+            try:
+                item.close()
+            except Exception:
+                pass
         if not args.keep_work:
             shutil.rmtree(work, ignore_errors=True)
 
 
-def run_export(args, deck, out, work, pymupdf, Image):
+def run_export(args, deck, out, work, opened, pymupdf, Image):
+    """opened에 넣은 문서와 그림은 export가 닫는다."""
     copy = work / ("deck" + deck.suffix.lower())
     shutil.copyfile(deck, copy)
     with zipfile.ZipFile(copy) as z:
@@ -841,6 +865,7 @@ def run_export(args, deck, out, work, pymupdf, Image):
             if browser is None:
                 raise Fail("the deck holds svg pictures and no Chrome or Edge was found; pass --browser or use --method powerpoint")
             svg_doc = pymupdf.open(print_svgs(jobs, work, browser))
+            opened.append(svg_doc)
             if svg_doc.page_count != len(jobs):
                 raise Fail("the browser printed a different number of svg pages than expected")
             for slide in shown:
@@ -865,6 +890,7 @@ def run_export(args, deck, out, work, pymupdf, Image):
         ppt_pdf = work / "powerpoint.pdf"
         pres.ExportAsFixedFormat(str(ppt_pdf), 2, 2, 0, 1, 1, 0, None, 1, "", False, True, True, True, False)
         doc = pymupdf.open(ppt_pdf)
+        opened.append(doc)
         if doc.page_count != len(shown):
             raise Fail(f"PowerPoint wrote {doc.page_count} pages for {len(shown)} slides")
         sx, sy = doc[0].rect.width / size[0], doc[0].rect.height / size[1]
@@ -884,6 +910,7 @@ def run_export(args, deck, out, work, pymupdf, Image):
                 page.show_pdf_page(to_page(shape.rect), svg_doc, pic.job, keep_proportion=False, clip=pymupdf.Rect(pic.clip(w, h)))
 
         references = {slide.index: Image.open(ref_dir / f"{slide.index}.png") for slide in shown}
+        opened.extend(references.values())
         hidden = HiddenText()
         for slide in shown:
             if args.method != "auto" or slide.method == "raster":
@@ -919,16 +946,14 @@ def run_export(args, deck, out, work, pymupdf, Image):
             warnings.append("could not subset the font of the hidden text; the file is larger than it needs to be")
     if title:
         doc.set_metadata({"title": title})
-    doc.save(out, garbage=4, deflate=True, use_objstms=1)
-    doc.close()
-    if svg_doc is not None:
-        svg_doc.close()
+    try:
+        doc.save(out, garbage=4, deflate=True, use_objstms=1)
+    except Exception as error:
+        raise Fail(f"cannot write {out}; close it if a viewer has it open ({error})") from error
 
     final = pymupdf.open(out)
     checks = {slide.index: check_page(final[slide.page], slide, size, references[slide.index]) for slide in shown}
     final.close()
-    for image in references.values():
-        image.close()
     return report(args, deck, out, shown, slides, checks, fonts, warnings)
 
 
