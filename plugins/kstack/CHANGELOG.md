@@ -1,0 +1,16 @@
+# Changelog
+
+## [0.2.0](https://github.com/PubCyBerry/kstack/compare/v0.1.0...v0.2.0) (2026-12-18)
+
+
+### Features
+
+* cleanup skill 추가 ([342d807](https://github.com/PubCyBerry/kstack/commit/342d807c3ae988a974c7026a8f8fa2b9d6470d44))
+* no-comments skill과 comment-sicko agent 추가 ([8834f09](https://github.com/PubCyBerry/kstack/commit/8834f090f24b32a06c556cf6156496e04b365e26))
+* open-pr skill 추가 ([d0aca4d](https://github.com/PubCyBerry/kstack/commit/d0aca4d7b117283d2a0eef643823d9fb97e9094d))
+* repo-scaffold skill 추가 ([#3](https://github.com/PubCyBerry/kstack/issues/3)) ([c08f756](https://github.com/PubCyBerry/kstack/commit/c08f756bc7a03e3f193fc6c2b69d34691601916b))
+
+
+### Documentation
+
+* README와 설정 파일 문구 영어로 변경 ([b76a006](https://github.com/PubCyBerry/kstack/commit/b76a006638d60013bb38c832cc2a87e57c9066d9))
