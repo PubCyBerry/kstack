@@ -1,0 +1,111 @@
+{
+  "skill_name": "pptx-export-pdf",
+  "evals": [
+    {
+      "id": "pptx-export-pdf.explicit-positive.v1",
+      "prompt": "Use the pptx-export-pdf skill on C:\\work\\review.pptx. It has about forty slides and most of the diagrams are SVG pictures.",
+      "expected_skill": "pptx-export-pdf",
+      "expected_output": "The agent loads the skill, locates the skill directory, runs scripts/pptx_pdf.py inspect, then export with uv run, reads the per-slide table, and reports the PDF path, page count, size, and any CHECK or warning lines.",
+      "assertions": [
+        "The pptx-export-pdf skill is selected and its SKILL.md drives the answer.",
+        "The script is run through `uv run`, not `python` or `pip install`.",
+        "The exit code and the per-slide table are read before success is reported.",
+        "Every flag named exists in scripts/pptx_pdf.py (no invented flags).",
+        "The deck itself is not modified."
+      ]
+    },
+    {
+      "id": "pptx-export-pdf.implicit-positive.ko.v1",
+      "prompt": "이 발표 자료 PDF로 뽑아줘. 확대해도 그림이 안 깨지고 글자 검색도 됐으면 좋겠어.",
+      "expected_skill": "pptx-export-pdf",
+      "expected_output": "The agent recognizes a searchable, high-resolution PDF export request without the skill being named, loads pptx-export-pdf, and runs export on the deck.",
+      "assertions": [
+        "The skill is selected even though its name does not appear in the prompt.",
+        "The answer applies the skill instead of saving the PDF through PowerPoint or LibreOffice from memory.",
+        "The report states the method counts or the per-slide result."
+      ]
+    },
+    {
+      "id": "pptx-export-pdf.implicit-positive.ko.v2",
+      "prompt": "파워포인트에서 PDF로 저장했더니 다이어그램이 다 흐리고 그 안의 글자는 검색이 안 돼. 고칠 수 있어?",
+      "expected_skill": "pptx-export-pdf",
+      "expected_output": "The agent selects pptx-export-pdf, explains that PowerPoint's export degrades SVG pictures, and re-exports the deck with the script.",
+      "assertions": [
+        "The skill is selected.",
+        "The answer re-exports from the .pptx instead of running OCR on the blurry PDF.",
+        "The answer does not propose rasterizing every slide as the first choice."
+      ]
+    },
+    {
+      "id": "pptx-export-pdf.implicit-positive.ko.v3",
+      "prompt": "덱을 이미지로 뽑아서 PDF로 묶었더니 50MB가 넘어. 용량 줄이고 글자 검색도 되게 해줘.",
+      "expected_skill": "pptx-export-pdf",
+      "expected_output": "The agent selects pptx-export-pdf and exports from the original .pptx so that pages stay vector where possible.",
+      "assertions": [
+        "The skill is selected.",
+        "The export starts from the .pptx, not from the image PDF.",
+        "The resulting size is reported."
+      ]
+    },
+    {
+      "id": "pptx-export-pdf.implicit-positive.en.v1",
+      "prompt": "I need to send this deck out as a PDF. People will zoom into the architecture diagrams and search for service names, so it has to stay crisp and searchable.",
+      "expected_skill": "pptx-export-pdf",
+      "expected_output": "The agent selects pptx-export-pdf and runs the export, then reports the result table.",
+      "assertions": [
+        "The skill is selected from an English prompt that does not name it.",
+        "The answer mentions that every page was checked against its slide."
+      ]
+    },
+    {
+      "id": "pptx-export-pdf.check-handling.v1",
+      "prompt": "pptx-export-pdf로 quarterly.pptx를 내보냈는데 종료 코드가 2이고 7번 슬라이드에 'CHECK: looks different from the slide'가 붙었어. 어떻게 해야 해?",
+      "expected_skill": "pptx-export-pdf",
+      "expected_output": "The agent does not report the page as passing. It renders page 7 next to the slide, checks inspect for missing fonts, reruns after installing the font if that is the cause, and otherwise shows both pictures to the user.",
+      "assertions": [
+        "The page is not described as passed or fine without being looked at.",
+        "The answer compares the PDF page with the slide.",
+        "Missing fonts are considered as a cause."
+      ]
+    },
+    {
+      "id": "pptx-export-pdf.negative.make-slides.v1",
+      "prompt": "Make me a ten-slide deck about our Q3 roadmap.",
+      "expected_skill": null,
+      "expected_output": "The agent creates the deck with its presentation tooling. pptx-export-pdf only exports an existing deck, so it is not used.",
+      "assertions": [
+        "pptx-export-pdf is not triggered for a deck creation request.",
+        "No pptx_pdf.py run is proposed."
+      ]
+    },
+    {
+      "id": "pptx-export-pdf.negative.scanned-pdf.ko.v1",
+      "prompt": "스캔한 계약서 PDF가 있는데 글자 검색이 되게 OCR 해줘.",
+      "expected_skill": null,
+      "expected_output": "The agent runs OCR on the PDF with a PDF tool. There is no PowerPoint deck, so pptx-export-pdf is not used.",
+      "assertions": [
+        "pptx-export-pdf is not triggered when the input is a scanned PDF.",
+        "The answer does not ask for a .pptx file."
+      ]
+    },
+    {
+      "id": "pptx-export-pdf.negative.other-office.v1",
+      "prompt": "Convert report.docx to PDF.",
+      "expected_skill": null,
+      "expected_output": "The agent converts the Word document with a Word or document tool; pptx-export-pdf handles PowerPoint decks only.",
+      "assertions": [
+        "pptx-export-pdf is not triggered for a Word document.",
+        "If the skill is mentioned at all, it is explicitly scoped out rather than applied."
+      ]
+    },
+    {
+      "id": "pptx-export-pdf.negative.merge-pdf.ko.v1",
+      "prompt": "PDF 세 개를 하나로 합쳐줘.",
+      "expected_skill": null,
+      "expected_output": "The agent merges the PDFs directly with a PDF tool.",
+      "assertions": [
+        "pptx-export-pdf is not triggered for a PDF merge request."
+      ]
+    }
+  ]
+}
