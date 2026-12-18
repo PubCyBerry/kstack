@@ -198,6 +198,8 @@ OUT="$tmp/out" awk '
 BLOCK="$(cat "$tmp/out/agents-index")" awk -v start="$START" -v end="$END" '
     { sub(/\r$/, "") }
     $0 == start {
+        starts++
+        if (starts != 1 || ends != 0) bad = 1
         print
         print ""
         print "```text"
@@ -205,15 +207,15 @@ BLOCK="$(cat "$tmp/out/agents-index")" awk -v start="$START" -v end="$END" '
         print "```"
         print ""
         skip = 1
-        n++
         next
     }
     $0 == end {
+        ends++
+        if (starts != 1 || ends != 1) bad = 1
         skip = 0
-        n++
     }
     !skip { print }
-    END { if (n != 2) exit 1 }
+    END { if (bad || starts != 1 || ends != 1) exit 1 }
 ' AGENTS.md > "$tmp/AGENTS.md" || {
     echo "FAIL: AGENTS.md has no place for the docs index; add these two lines where it belongs:" >&2
     printf '  %s\n' "$START" "$END" >&2
