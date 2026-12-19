@@ -45,6 +45,7 @@ Global.
 | 사용자가 쓰던 PowerPoint 종료 | 별도 인스턴스를 띄움. 창이 보이거나 다른 문서가 열려 있으면 종료하지 않음 |
 | 덱의 매크로 실행 | 자동화 보안을 매크로 사용 안 함으로 두고 열고, 끝나면 원래 값으로 되돌림 |
 | SVG 안의 script 실행과 외부 요청 | 브라우저가 SVG를 sandbox iframe에서 열어 script를 막고, 죽은 proxy와 DNS 차단으로 네트워크를 막음. 자동 테스트가 script가 든 SVG로 확인 |
+| 슬라이드에서 숨긴 내용이 PDF에 드러남 | 숨긴 도형과 숨긴 group 안의 도형, 슬라이드나 layout이 숨긴 layout과 master의 그림은 얹지 않고 글자도 보충하지 않음. 자동 테스트가 확인 |
 | 결과가 슬라이드와 다른데 모르고 배포 | 저장한 PDF를 다시 열어 쪽마다 글자와 화면을 대조. 기준을 넘으면 `CHECK`를 붙이고 종료 코드 2 |
 | 없는 글꼴 때문에 다른 글꼴로 그려짐 | `inspect`와 `export`가 `missing` 글꼴을 경고로 출력 |
 | 사내 자료가 외부로 나감 | 변환은 모두 로컬에서 수행. 네트워크는 uv가 패키지를 처음 받을 때만 사용 |
@@ -65,7 +66,7 @@ Global.
 ## Evaluation
 
 - **Task set:** [`evals/evals.json`](evals/evals.json): positive와 negative 발동 케이스
-- **Automated tests:** [`tests/run_tests.py`](tests/run_tests.py): [`tests/make_decks.py`](tests/make_decks.py)가 만든 덱 여섯 종류(도형과 표와 차트, 본문이 SVG인 슬라이드, 4:3과 SVG 위에 겹친 도형, 잘리거나 회전하거나 겹치거나 group에 들거나 script가 든 SVG, layout의 큰 SVG와 작은 SVG)를 내보내 방식, 쪽 수, 글자 검색, 숨긴 슬라이드 제외를 확인하고, 옵션과 `verify`, `inspect`의 동작을 확인. Windows와 PowerPoint가 필요해 CI에서는 실행하지 않음
+- **Automated tests:** [`tests/run_tests.py`](tests/run_tests.py): [`tests/make_decks.py`](tests/make_decks.py)가 만든 덱(도형과 표와 차트, 본문이 SVG인 슬라이드, 4:3과 SVG 위에 겹친 도형, 잘리거나 회전하거나 겹치거나 group에 들거나 script가 들거나 숨긴 group에 든 SVG, layout의 큰 SVG와 작은 SVG, master와 layout의 글자가 든 SVG)을 내보내 방식, 쪽 수, 글자 검색, 숨긴 내용 제외를 확인하고, 옵션과 `verify`, `inspect`의 동작을 확인. Windows와 PowerPoint가 필요해 CI에서는 실행하지 않음
 - **Live agent benchmark:** 미실행. 성능 수치 인용 없음
 
 ## Skill Version

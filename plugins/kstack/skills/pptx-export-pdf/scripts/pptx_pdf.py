@@ -109,6 +109,7 @@ class SvgPicture:
     frame: tuple | None
     text: str
     has_text: bool
+    hidden: bool = False
     job: int = -1
 
     def full_size(self, w, h):
@@ -194,9 +195,35 @@ def svg_text(svg):
     return text, bool(norm(text))
 
 
+def hidden_ids(root):
+    """숨긴 도형과 숨긴 group에 든 도형의 id.
+
+    PowerPoint는 group의 Visible을 그 안의 도형에 반영하지 않고, group 안의 group은 COM으로 돌려주지 않는다.
+    """
+    out = set()
+
+    def walk(node, hidden):
+        for child in node:
+            props = child.find(f"*/{{{P}}}cNvPr")
+            if props is None:
+                walk(child, hidden)
+                continue
+            gone = hidden or props.get("hidden") in ("1", "true")
+            if gone:
+                out.add(int(props.get("id")))
+            if child.tag == f"{{{P}}}grpSp":
+                walk(child, gone)
+
+    tree = root.find(f"{{{P}}}cSld/{{{P}}}spTree")
+    if tree is not None:
+        walk(tree, False)
+    return out
+
+
 def svg_pictures(z, part):
     root = ET.fromstring(z.read(part))
     rels = read_rels(z, part)
+    gone = hidden_ids(root)
     grouped = {id(pic) for grp in root.iter(f"{{{P}}}grpSp") for pic in grp.iter(f"{{{P}}}pic")}
     out = []
     for pic in root.iter(f"{{{P}}}pic"):
@@ -235,7 +262,7 @@ def svg_pictures(z, part):
         svg = z.read(target[1])
         text, has_text = svg_text(svg)
         shape_id = int(pic.find(f"{{{P}}}nvPicPr/{{{P}}}cNvPr").get("id"))
-        out.append(SvgPicture(part, shape_id, svg, crop, reasons, frame, text, has_text))
+        out.append(SvgPicture(part, shape_id, svg, crop, reasons, frame, text, has_text, shape_id in gone))
     return out
 
 
@@ -249,6 +276,39 @@ def layout_chain(z, slide_part):
         part = nxt[0]
         chain.append(part)
     return chain
+
+
+def inherited_svgs(z, parts):
+    """슬라이드 part마다 layout과 master에서 물려받아 그 슬라이드에 보이는 SVG 그림.
+
+    슬라이드의 showMasterSp가 꺼져 있으면 layout과 master의 도형이, layout의 showMasterSp가 꺼져 있으면 master의 도형이 보이지 않는다.
+    """
+    pics, shows = {}, {}
+
+    def shows_parent(part):
+        if part not in shows:
+            shows[part] = ET.fromstring(z.read(part)).get("showMasterSp") not in ("0", "false")
+        return shows[part]
+
+    out = {}
+    for part in parts:
+        out[part], child = [], part
+        for parent in layout_chain(z, part):
+            if not shows_parent(child):
+                break
+            if parent not in pics:
+                pics[parent] = [pic for pic in svg_pictures(z, parent) if not pic.hidden]
+            out[part] += pics[parent]
+            child = parent
+    return out
+
+
+def read_parts(z):
+    """슬라이드 part의 목록과, part마다 SVG 그림, 숨긴 도형의 id, 물려받은 SVG 그림."""
+    parts = slide_parts(z)
+    svgs = {part: svg_pictures(z, part) for part in parts}
+    hidden = {part: hidden_ids(ET.fromstring(z.read(part))) for part in parts}
+    return parts, svgs, hidden, inherited_svgs(z, parts)
 
 
 def core_title(z):
@@ -432,6 +492,21 @@ def read_shapes(collection, out, in_group=False):
             out.append(Shape(int(sh.Id), kind, sh.Name, rect, rotation, int(sh.ZOrderPosition), bool(sh.Visible), paints, text, in_group, sh))
         except Exception:
             out.append(Shape(-1, -1, "?", (0, 0, 1e6, 1e6), 0.0, 1 << 30, True, True))
+
+
+def read_slides(pres, parts, svgs, hidden, inherited):
+    if pres.Slides.Count != len(parts):
+        raise Fail("PowerPoint and the file disagree on the number of slides")
+    slides = []
+    for sl, part in zip(pres.Slides, parts):
+        slide = Slide(int(sl.SlideIndex), part, bool(sl.SlideShowTransition.Hidden), ref=sl)
+        read_shapes(sl.Shapes, slide.shapes)
+        for shape in slide.shapes:
+            shape.visible = shape.visible and shape.id not in hidden[part]
+        slide.svgs = svgs[part]
+        slide.layout_svgs = inherited[part]
+        slides.append(slide)
+    return slides
 
 
 def shape_lines(sh):
@@ -658,6 +733,25 @@ def render_page(page, width):
     return Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
 
 
+def visible_text(pic, rect, svg_doc):
+    """잘린 SVG 그림에서 보이는 영역에 든 글자."""
+    x0, y0, x1, y1 = pic.clip(rect[2] - rect[0], rect[3] - rect[1])
+    return " ".join(w[4] for w in svg_doc[pic.job].get_text("words") if x0 <= (w[0] + w[2]) / 2 <= x1 and y0 <= (w[1] + w[3]) / 2 <= y1)
+
+
+def svg_lines(pic, rect, svg_doc, to_page):
+    """브라우저가 인쇄한 SVG 쪽의 글자 줄을, 슬라이드에서 rect에 놓인 그림의 자리로 옮긴다."""
+    frame = to_page(rect)
+    clip = pic.clip(rect[2] - rect[0], rect[3] - rect[1])
+    kx, ky = frame.width / (clip[2] - clip[0]), frame.height / (clip[3] - clip[1])
+    out = []
+    for text, (x0, y0, x1, y1) in page_lines(svg_doc[pic.job]):
+        box = (frame.x0 + (x0 - clip[0]) * kx, frame.y0 + (y0 - clip[1]) * ky, frame.x0 + (x1 - clip[0]) * kx, frame.y0 + (y1 - clip[1]) * ky)
+        if overlap(box, tuple(frame)) > 0:
+            out.append((text, box))
+    return out
+
+
 def page_lines(page):
     grouped = {}
     for x0, y0, x1, y1, word, block, line, _ in page.get_text("words"):
@@ -751,16 +845,20 @@ class Check:
 
 def check_page(page, slide, size, reference):
     found = norm(page.get_text())
-    native = [t for shape in slide.shapes if shape.visible and overlap(shape.rect, (0, 0, size[0], size[1])) for t in tokens(shape.text)]
+    area = (0, 0, size[0], size[1])
+    native = [t for shape in slide.shapes if shape.visible and overlap(shape.rect, area) for t in tokens(shape.text)]
     by_id = {shape.id: shape for shape in slide.shapes}
     svg = []
     masks = []
     for pic in slide.svgs:
         shape = by_id.get(pic.shape_id)
-        if shape is not None and shape.visible and overlap(shape.rect, (0, 0, size[0], size[1])):
+        if shape is not None and shape.visible and overlap(shape.rect, area):
             svg += tokens(pic.text)
             x0, y0, x1, y1 = shape.rect
             masks.append((x0 / size[0], y0 / size[1], x1 / size[0], y1 / size[1]))
+    for pic in slide.layout_svgs:
+        if pic.frame is None or overlap(pic.frame, area):
+            svg += tokens(pic.text)
     mean, block, outside = visual_diff(render_page(page, 960), reference, masks)
     return Check(coverage(native + svg, found), coverage(native, found), mean, block, outside)
 
@@ -803,25 +901,14 @@ def run_export(args, deck, out, work, opened, pymupdf, Image):
     shutil.copyfile(deck, copy)
     with zipfile.ZipFile(copy) as z:
         size = slide_size(z)
-        parts = slide_parts(z)
+        found = read_parts(z)
         title = core_title(z)
-        svg_by_part = {part: svg_pictures(z, part) for part in parts}
-        chains = {part: layout_chain(z, part) for part in parts}
-        layout_svgs = {part: svg_pictures(z, part) for chain in chains.values() for part in chain}
         fonts = font_report(z)
 
     warnings = [f"font '{row['font']}' is not installed: {row['effect']}" for row in fonts if row["status"] == "missing"]
-    slides = []
     with PowerPoint() as office:
         pres = office.open(copy)
-        if pres.Slides.Count != len(parts):
-            raise Fail("PowerPoint and the file disagree on the number of slides")
-        for sl, part in zip(pres.Slides, parts):
-            slide = Slide(int(sl.SlideIndex), part, bool(sl.SlideShowTransition.Hidden), ref=sl)
-            read_shapes(sl.Shapes, slide.shapes)
-            slide.svgs = svg_by_part[part]
-            slide.layout_svgs = [pic for chain_part in chains[part] for pic in layout_svgs[chain_part]]
-            slides.append(slide)
+        slides = read_slides(pres, *found)
         shown = [s for s in slides if args.include_hidden or not s.hidden]
         if not shown:
             raise Fail("every slide is hidden; pass --include-hidden")
@@ -871,10 +958,10 @@ def run_export(args, deck, out, work, opened, pymupdf, Image):
             for slide in shown:
                 for pic in slide.svgs:
                     if pic.job >= 0 and any(pic.crop):
-                        shape = by_id[slide.index][pic.shape_id]
-                        x0, y0, x1, y1 = pic.clip(shape.rect[2] - shape.rect[0], shape.rect[3] - shape.rect[1])
-                        words = svg_doc[pic.job].get_text("words")
-                        pic.text = " ".join(w[4] for w in words if x0 <= (w[0] + w[2]) / 2 <= x1 and y0 <= (w[1] + w[3]) / 2 <= y1)
+                        pic.text = visible_text(pic, by_id[slide.index][pic.shape_id].rect, svg_doc)
+                for pic in slide.layout_svgs:
+                    if pic.job >= 0 and any(pic.crop):
+                        pic.text = visible_text(pic, pic.frame, svg_doc)
 
         if args.method != "powerpoint":
             for slide in shown:
@@ -934,6 +1021,12 @@ def run_export(args, deck, out, work, opened, pymupdf, Image):
                 low.append(f"PowerPoint's PDF page differs from its slide (block {check.outside:.2f})")
             if low:
                 slide.method, slide.notes = "raster", sorted(set(low))
+            elif svg_doc is not None:
+                have = norm(page.get_text())
+                lines = [line for pic in slide.layout_svgs if pic.job >= 0 for line in svg_lines(pic, pic.frame, svg_doc, to_page) if any(t not in have for t in tokens(line[0]))]
+                added = hidden.write(page, lines)
+                if added:
+                    slide.notes.append(f"added hidden text for {added} line(s) of a layout svg picture")
 
         raster = [s for s in shown if s.method == "raster"]
         if raster:
@@ -1011,17 +1104,13 @@ def build_raster_pages(args, raster, size, work, office, copy, doc, svg_doc, by_
         one = pymupdf.open("pdf", img2pdf.convert(data, layout_fun=img2pdf.get_layout_fun((old.rect.width, old.rect.height))))
         page = one[0]
         entries = page_lines(old) + missing_lines(old, slide, to_page)
-        for pic in slide.svgs + slide.layout_svgs:
-            if pic.job < 0 or svg_doc is None:
-                continue
-            rect = pic.frame if pic in slide.layout_svgs else by_id[slide.index][pic.shape_id].rect
-            frame = to_page(rect)
-            clip = pic.clip(rect[2] - rect[0], rect[3] - rect[1])
-            kx, ky = frame.width / (clip[2] - clip[0]), frame.height / (clip[3] - clip[1])
-            for text, (x0, y0, x1, y1) in page_lines(svg_doc[pic.job]):
-                box = (frame.x0 + (x0 - clip[0]) * kx, frame.y0 + (y0 - clip[1]) * ky, frame.x0 + (x1 - clip[0]) * kx, frame.y0 + (y1 - clip[1]) * ky)
-                if overlap(box, tuple(frame)) > 0:
-                    entries.append((text, box))
+        if svg_doc is not None:
+            for pic in slide.svgs:
+                if pic.job >= 0:
+                    entries += svg_lines(pic, by_id[slide.index][pic.shape_id].rect, svg_doc, to_page)
+            for pic in slide.layout_svgs:
+                if pic.job >= 0:
+                    entries += svg_lines(pic, pic.frame, svg_doc, to_page)
         hidden.write(page, entries)
         for link in old.get_links():
             if link.get("kind") == pymupdf.LINK_URI:
@@ -1108,23 +1197,16 @@ def verify(args):
         shutil.copyfile(deck, copy)
         with zipfile.ZipFile(copy) as z:
             size = slide_size(z)
-            parts = slide_parts(z)
-            svg_by_part = {part: svg_pictures(z, part) for part in parts}
+            found = read_parts(z)
         doc = pymupdf.open(pdf)
         failed = 0
         with PowerPoint() as office:
             pres = office.open(copy)
-            if pres.Slides.Count != len(parts):
-                raise Fail("PowerPoint and the file disagree on the number of slides")
-            slides = []
-            for sl, part in zip(pres.Slides, parts):
-                slide = Slide(int(sl.SlideIndex), part, bool(sl.SlideShowTransition.Hidden), ref=sl)
-                read_shapes(sl.Shapes, slide.shapes)
-                slide.svgs = svg_by_part[part]
-                for pic in slide.svgs:
+            slides = read_slides(pres, *found)
+            for slide in slides:
+                for pic in slide.svgs + slide.layout_svgs:
                     if any(pic.crop):
                         pic.text = ""
-                slides.append(slide)
             shown = slides if doc.page_count == len(slides) else [s for s in slides if not s.hidden]
             if doc.page_count != len(shown):
                 raise Fail(f"the PDF has {doc.page_count} pages; the deck has {len(slides)} slides, {len([s for s in slides if not s.hidden])} of them shown")

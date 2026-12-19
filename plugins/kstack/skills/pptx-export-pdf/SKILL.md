@@ -117,7 +117,7 @@ wrote deck.pdf: 3 pages, 0.35 MiB (powerpoint 1, overlay 1, raster 1)
 
 | `CHECK` | 흔한 원인 | 처리 |
 | --- | --- | --- |
-| `text is missing` | `--method powerpoint`로 SVG의 글자가 빠짐, 글꼴이 글자를 다른 코드로 내보냄 | `auto`로 다시 실행. 그래도 남으면 그 쪽의 빠진 글자를 사용자에게 알림 |
+| `text is missing` | `--method powerpoint`로 SVG의 글자가 빠짐, 글꼴이 글자를 다른 코드로 내보냄, layout이나 master의 SVG 그림이 group에 들었거나 회전함 | `auto`로 다시 실행. 그래도 남으면 그 쪽의 빠진 글자를 사용자에게 알림 |
 | `looks different from the slide` | SVG의 글꼴이 PC에 없거나 그 글꼴에 없는 글자가 있어 브라우저와 PowerPoint가 서로 다른 글꼴로 그림 | `inspect`에서 `missing`인 글꼴을 설치하고 다시 실행. 그래도 남으면 두 그림을 사용자에게 보여 줌 |
 
 `warning:` 줄은 없는 글꼴처럼 결과 전체에 영향을 주는 사항이다. 보고에 포함한다.
@@ -139,6 +139,8 @@ uv run "$SKILL_DIR/scripts/pptx_pdf.py" verify deck.pptx deck.pdf
 | 움직이는 요소 | 애니메이션, 전환, 동영상, 발표자 노트는 PDF에 없음 |
 | 한글 띄어쓰기 | PowerPoint는 낱말 사이에 공백 글자를 넣지 않음. Chrome과 Edge의 뷰어가 쓰는 PDFium은 띄어 쓴 구절을 찾지만, 글자를 추출하는 도구에 따라 낱말이 붙어 나옴 |
 | `raster` 쪽의 글자 | 줄 단위로 자리를 맞춘 보이지 않는 글자. 검색과 복사는 되지만 선택 영역이 글자와 조금 어긋남 |
+| layout과 master의 SVG 그림 | vector로 얹지 않음. PowerPoint가 그린 그림에 보이지 않는 글자를 보충하고, 그림이 흐리면 그 쪽을 `raster`로 만듦. group에 들었거나 회전한 그림은 글자를 보충하지 못함 |
+| 숨긴 내용 | 숨긴 슬라이드, 숨긴 도형, 숨긴 group 안의 도형, 슬라이드나 layout이 숨긴 layout과 master의 도형은 PDF에 넣지 않음 |
 | SVG 글자의 대체 글꼴 | SVG의 글꼴에 없는 글자는 브라우저가 SVG의 `font-family` 순서대로, PowerPoint는 자체 규칙으로 다른 글꼴을 고름. 차이가 작으면 `CHECK`가 붙지 않음 |
 | SVG 안의 script와 외부 주소 | 브라우저가 실행하거나 불러오지 않음 |
 | 소요 시간 | 60장 안팎의 덱에 30초 정도. 모든 쪽을 `raster`로 강제하면 3배 정도 |

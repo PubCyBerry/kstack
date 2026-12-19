@@ -9,8 +9,9 @@ uv run make_decks.py <out dir> [--font "Malgun Gothic"] [--tag ttf]
 덱마다 변환 방식이 갈리는 조건을 담는다.
 plain: 도형, 표, 차트, 사진, 기울인 글상자, 숨긴 슬라이드. svg-body: 제목과 SVG 그림 한 장으로 된 슬라이드.
 mixed: 4:3 크기, SVG 위에 겹친 도형, 글만 있는 슬라이드.
-svg-cases: 잘린 SVG, 회전한 SVG, 서로 겹친 SVG, group 안의 SVG, 도형 위의 SVG, script가 든 SVG.
+svg-cases: 잘린 SVG, 회전한 SVG, 서로 겹친 SVG, group 안의 SVG, 도형 위의 SVG, script가 든 SVG, 숨긴 group 안의 SVG.
 layout-band: layout에 놓인 큰 SVG. layout-logo: layout에 놓인 작은 SVG.
+inherit: master와 layout에 놓인 글자가 든 SVG, 그 그림을 숨기는 슬라이드와 layout.
 """
 import argparse
 import io
@@ -108,8 +109,9 @@ def cover_svg(w=450, h=420):
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{rects}</svg>'
 
 
-def add_svg_picture(slide, svg, left, top, width, height):
-    pic = slide.shapes.add_picture(io.BytesIO(placeholder_png()), left, top, width, height)
+def add_svg_picture(slide, svg, left, top, width, height, shapes=None):
+    """shapes에 group의 shapes를 주면 그 group 안에 넣는다."""
+    pic = (slide.shapes if shapes is None else shapes).add_picture(io.BytesIO(placeholder_png()), left, top, width, height)
     package = slide.part.package
     n = sum(1 for p in package.iter_parts() if str(p.partname).endswith(".svg")) + 1
     part = Part(PackURI(f"/ppt/media/svg{n}.svg"), "image/svg+xml", package, svg.encode("utf-8"))
@@ -152,6 +154,10 @@ def slide_number(slide, prs):
     para._p.append(fld)
 
 
+def hide(shape):
+    shape._element.find(f".//{{{P_NS}}}cNvPr").set("hidden", "1")
+
+
 def background(slide, rgb):
     fill = slide.background.fill
     fill.solid()
@@ -191,11 +197,11 @@ def script_svg(font):
     )
 
 
-def band_svg(font, w=1333, h=90):
+def band_svg(font, text="BANDMARK 서비스 구조 검토", w=1333, h=90):
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" font-family="\'{font}\',sans-serif">'
         '<defs><linearGradient id="b" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0F172A"/><stop offset="1" stop-color="#4F46E5"/></linearGradient></defs>'
-        f'<rect width="{w}" height="{h}" fill="url(#b)"/><text x="40" y="54" font-size="26" font-weight="700" fill="#FFFFFF">BANDMARK 서비스 구조 검토</text></svg>'
+        f'<rect width="{w}" height="{h}" fill="url(#b)"/><text x="40" y="54" font-size="26" font-weight="700" fill="#FFFFFF">{text}</text></svg>'
     )
 
 
@@ -410,25 +416,15 @@ def make_svg_cases(path, font):
     add_svg_picture(slide, diagram_svg(face, "위 그림 TOPMARK"), Inches(4.4), Inches(3.2), Inches(8.4), Inches(3.785))
 
     slide = blank("group 안의 SVG")
+    def filled_box(shapes, left, top, text):
+        box = shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, left, top, Inches(3.9), Inches(1.4))
+        box.fill.solid()
+        box.fill.fore_color.rgb = BLUE
+        box.text_frame.text = text
+
     group = slide.shapes.add_group_shape()
-    group.shapes.add_picture(io.BytesIO(placeholder_png()), Inches(0.45), Inches(1.3), Inches(8.0), Inches(3.604))
-    box = group.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(8.8), Inches(1.3), Inches(3.9), Inches(1.4))
-    box.fill.solid()
-    box.fill.fore_color.rgb = BLUE
-    box.text_frame.text = "group 안의 도형 GROUPMARK"
-    slide.shapes._spTree.remove(group._element)
-    holder = prs.slides.add_slide(prs.slide_layouts[6])
-    real = add_svg_picture(holder, diagram_svg(face, "group 안의 그림"), Inches(0.45), Inches(1.3), Inches(8.0), Inches(3.604))._element
-    for node in (real.find(f".//{{{A_NS}}}blip"), real.find(f".//{{{SVG_NS}}}svgBlip")):
-        part = holder.part.related_part(node.get(f"{{{R_NS}}}embed"))
-        node.set(f"{{{R_NS}}}embed", slide.part.relate_to(part, RT.IMAGE))
-    old = group._element.find(f"{{{P_NS}}}pic")
-    real.find(f".//{{{P_NS}}}cNvPr").set("id", old.find(f".//{{{P_NS}}}cNvPr").get("id"))
-    group._element.replace(old, real)
-    slide.shapes._spTree.append(group._element)
-    last = prs.slides._sldIdLst[-1]
-    prs.part.drop_rel(last.rId)
-    prs.slides._sldIdLst.remove(last)
+    add_svg_picture(slide, diagram_svg(face, "group 안의 그림"), Inches(0.45), Inches(1.3), Inches(8.0), Inches(3.604), group.shapes)
+    filled_box(group.shapes, Inches(8.8), Inches(1.3), "group 안의 도형 GROUPMARK")
 
     slide = blank("도형 위의 SVG 아이콘")
     card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.8), Inches(1.6), Inches(5.2), Inches(2.2))
@@ -440,6 +436,20 @@ def make_svg_cases(path, font):
 
     slide = blank("script가 든 SVG")
     add_svg_picture(slide, script_svg(face), Inches(0.8), Inches(1.6), Inches(7.5), Inches(2.5))
+
+    slide = blank("숨긴 group 안의 SVG")
+    group = slide.shapes.add_group_shape()
+    add_svg_picture(slide, band_svg(face, "HIDDENGROUPSVG", 600, 90), Inches(0.45), Inches(1.6), Inches(6.0), Inches(0.9), group.shapes)
+    filled_box(group.shapes, Inches(8.8), Inches(1.6), "HIDDENGROUPBOX")
+    hide(group)
+
+    slide = blank("보이는 group 안의 숨긴 group")
+    outer = slide.shapes.add_group_shape()
+    filled_box(outer.shapes, Inches(8.8), Inches(4.0), "보이는 도형 OUTERMARK")
+    inner = outer.shapes.add_group_shape()
+    add_svg_picture(slide, band_svg(face, "NESTEDSVG", 600, 90), Inches(0.45), Inches(1.6), Inches(6.0), Inches(0.9), inner.shapes)
+    filled_box(inner.shapes, Inches(8.8), Inches(1.6), "NESTEDBOX")
+    hide(inner)
 
     for slide in prs.slides:
         slide_number(slide, prs)
@@ -464,6 +474,30 @@ def make_layout(path, font, band):
         set_theme_fonts(path, font)
 
 
+def make_inherit(path, font):
+    prs = wide()
+    face = font or "Malgun Gothic"
+    left, right, top, size = Inches(0.4), Inches(11.0), Inches(6.5), (Inches(1.8), Inches(0.48))
+    add_layout_svg(prs, prs.slide_master, band_svg(face, "MASTERMARK", 300, 80), left, top, *size)
+    shown, quiet, hidden = prs.slide_layouts[5], prs.slide_layouts[6], prs.slide_layouts[3]
+    add_layout_svg(prs, shown, band_svg(face, "LAYOUTMARK", 300, 80), right, top, *size)
+    add_layout_svg(prs, quiet, band_svg(face, "QUIETMARK", 300, 80), right, top, *size)
+    quiet._element.set("showMasterSp", "0")
+    add_layout_svg(prs, hidden, band_svg(face, "HIDDENLAYOUTMARK", 300, 80), right, top, *size)
+    hidden.shapes._spTree[-1].find(f".//{{{P_NS}}}cNvPr").set("hidden", "1")
+
+    prs.slides.add_slide(shown).shapes.title.text = "master와 layout의 SVG"
+    slide = prs.slides.add_slide(shown)
+    slide.shapes.title.text = "배경 그림을 숨긴 슬라이드"
+    slide._element.set("showMasterSp", "0")
+    slide = prs.slides.add_slide(quiet)
+    textbox(slide, Inches(0.8), Inches(2.2), Inches(10), Inches(1.2), "master의 도형을 숨긴 layout", 18)
+    prs.slides.add_slide(hidden).shapes.title.text = "layout의 숨긴 SVG"
+    prs.save(path)
+    if font:
+        set_theme_fonts(path, font)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("out")
@@ -480,6 +514,7 @@ def main():
         ("svg-cases", make_svg_cases),
         ("layout-band", lambda path, font: make_layout(path, font, True)),
         ("layout-logo", lambda path, font: make_layout(path, font, False)),
+        ("inherit", make_inherit),
     ]
     for name, make in makers:
         path = out / f"{name}{suffix}.pptx"

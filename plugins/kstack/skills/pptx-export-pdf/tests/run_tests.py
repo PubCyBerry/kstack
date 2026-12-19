@@ -26,9 +26,19 @@ EXPECT = {
     "plain": {"methods": "PPPPPPP", "has": ["기울인 글상자", "분기별 처리량", "payments", "E = mc"], "lacks": ["HIDDENMARK"]},
     "svg-body": {"methods": "OOOOO", "has": ["결제 worker", "queue.push(order_id)", "구조 개선 검토"], "lacks": []},
     "mixed": {"methods": "RPPP", "has": ["OVERLAY", "결제 worker", "Full bleed photo", "99.95%"], "lacks": []},
-    "svg-cases": {"methods": "OROOOO", "has": ["주문 생성, 상태 변경", "TOPMARK", "GROUPMARK", "ICONMARK", "돌린 그림", "SAFEMARK"], "lacks": ["SCRIPTRAN"]},
+    "svg-cases": {
+        "methods": "OROOOOPP",
+        "has": ["주문 생성, 상태 변경", "TOPMARK", "GROUPMARK", "ICONMARK", "돌린 그림", "SAFEMARK", "OUTERMARK"],
+        "lacks": ["SCRIPTRAN", "HIDDENGROUPSVG", "HIDDENGROUPBOX", "NESTEDSVG", "NESTEDBOX"],
+    },
     "layout-band": {"methods": "RR", "has": ["BANDMARK", "BODYMARK"], "lacks": []},
     "layout-logo": {"methods": "PP", "has": ["BODYMARK"], "lacks": []},
+    "inherit": {
+        "methods": "PPPP",
+        "has": ["MASTERMARK", "LAYOUTMARK", "QUIETMARK"],
+        "lacks": ["HIDDENLAYOUTMARK"],
+        "per_page": [["MASTERMARK", "LAYOUTMARK"], [], ["QUIETMARK"], ["MASTERMARK"]],
+    },
 }
 
 passed = 0
@@ -68,6 +78,13 @@ def pdf_text(path):
         return squeeze(" ".join(page.get_text() for page in doc)), doc.page_count, doc[0].rect.width / doc[0].rect.height
 
 
+def page_texts(path):
+    import pymupdf
+
+    with pymupdf.open(path) as doc:
+        return [squeeze(page.get_text()) for page in doc]
+
+
 def methods(report):
     return "".join({"powerpoint": "P", "overlay": "O", "raster": "R"}[page["method"]] for page in report["pages"])
 
@@ -86,6 +103,9 @@ def check_decks(decks, out, tag):
         expect(not missing, f"{deck.name}: text is searchable {missing or ''}".rstrip())
         present = [s for s in want["lacks"] if squeeze(s) in text]
         expect(not present, f"{deck.name}: text that must stay out is absent {present or ''}".rstrip())
+        if "per_page" in want:
+            got = [[s for s in want["has"] if squeeze(s) in page] for page in page_texts(pdf)]
+            expect(got == want["per_page"], f"{deck.name}: each page holds only the svg text its slide shows {got}")
 
 
 def start_powerpoint(client):
@@ -153,6 +173,20 @@ def main():
         expect(code == 0 and methods(report) == "RRRRR" and squeeze("결제 worker") in text, "--method raster keeps the text in a hidden layer")
         vector, image = (out / "svg-body.pdf").stat().st_size, (out / "forced-raster.pdf").stat().st_size
         expect(vector < image, f"overlay ({vector} bytes) is smaller than raster ({image} bytes)")
+
+        inherit = decks / "inherit.pptx"
+        code, _ = run("export", inherit, "-o", out / "inherit-powerpoint.pdf", "--method", "powerpoint")
+        expect(code == 2, "--method powerpoint reports the layout svg text it loses")
+        code, _ = run("verify", inherit, out / "inherit-powerpoint.pdf")
+        expect(code == 2, "verify rejects a PDF whose layout svg text is missing")
+        code, _ = run("verify", inherit, out / "inherit.pdf")
+        expect(code == 0, "verify accepts the PDF with the layout svg text added")
+        import pymupdf
+
+        with pymupdf.open(out / "inherit.pdf") as doc:
+            hits = doc[0].search_for("MASTERMARK")
+        logo = pymupdf.Rect(0.4 * 72, 6.5 * 72, 2.2 * 72, 6.98 * 72)
+        expect(len(hits) == 1 and logo.contains(hits[0]), f"the added text sits on its svg picture {hits}")
 
         code, _ = run("export", decks / "mixed.pptx", "-o", out / "forced-overlay.pdf", "--method", "overlay")
         expect(code == 1, "--method overlay refuses a slide whose svg picture is covered")
