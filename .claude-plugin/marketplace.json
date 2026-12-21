@@ -7,7 +7,7 @@
     {
       "name": "kstack",
       "source": "./plugins/kstack",
-      "description": "Personal workflow skills and subagents for coding agents"
+      "description": "Personal workflow skills, subagents, hooks, and an output style for coding agents"
     }
   ],
   "metadata": {

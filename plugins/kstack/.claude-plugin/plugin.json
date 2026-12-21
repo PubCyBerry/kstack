@@ -1,7 +1,7 @@
 {
   "name": "kstack",
   "version": "0.3.0",
-  "description": "Personal workflow skills and subagents for coding agents",
+  "description": "Personal workflow skills, subagents, hooks, and an output style for coding agents",
   "license": "MIT",
   "author": {
     "name": "PubCyBerry"
