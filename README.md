@@ -34,3 +34,7 @@ Removing the marketplace also uninstalls the kstack plugin.
 | `plugins/kstack/.claude-plugin/plugin.json` | Plugin manifest |
 | `plugins/kstack/skills/` | Skills |
 | `plugins/kstack/agents/` | Subagents |
+
+## License
+
+[MIT](LICENSE). Some files are adapted from other projects; see [third-party notices](plugins/kstack/THIRD_PARTY_NOTICES.md).
