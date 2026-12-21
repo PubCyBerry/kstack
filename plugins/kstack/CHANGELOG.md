@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/PubCyBerry/kstack/compare/v0.3.0...v0.4.0) (2026-12-21)
+
+
+### Features
+
+* fluent-output output style과 현재 시각 주입 hook 추가 ([#10](https://github.com/PubCyBerry/kstack/issues/10)) ([e458ecb](https://github.com/PubCyBerry/kstack/commit/e458ecbd6233a69eb5dcd10ad4abbfe777909c9f))
+
+
+### Documentation
+
+* MIT 라이선스와 제3자 고지 추가 ([#8](https://github.com/PubCyBerry/kstack/issues/8)) ([61ee886](https://github.com/PubCyBerry/kstack/commit/61ee8862b3d48827524f0e855d43ec1f399e54c0))
+
 ## [0.3.0](https://github.com/PubCyBerry/kstack/compare/v0.2.1...v0.3.0) (2026-12-19)
 
 
