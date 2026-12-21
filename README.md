@@ -9,6 +9,14 @@ claude plugin marketplace add PubCyBerry/kstack
 claude plugin install kstack@kstack
 ```
 
+## Output style
+
+The plugin includes `fluent-output`, an output style with Korean writing rules. To use it, select it in `/config` or add this to `~/.claude/settings.json`:
+
+```json
+"outputStyle": "kstack:fluent-output"
+```
+
 ## Update
 
 ```bash
@@ -34,6 +42,8 @@ Removing the marketplace also uninstalls the kstack plugin.
 | `plugins/kstack/.claude-plugin/plugin.json` | Plugin manifest |
 | `plugins/kstack/skills/` | Skills |
 | `plugins/kstack/agents/` | Subagents |
+| `plugins/kstack/hooks/` | Hooks. Adds the current date and time to the context on every turn |
+| `plugins/kstack/output-styles/` | Output styles |
 
 ## License
 
