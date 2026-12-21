@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/PubCyBerry/kstack/compare/v0.2.1...v0.3.0) (2026-12-19)
+
+
+### Features
+
+* pptx-export-pdf skill 추가 ([#6](https://github.com/PubCyBerry/kstack/issues/6)) ([0e87d69](https://github.com/PubCyBerry/kstack/commit/0e87d69214fbb758c1973233fe4c2caf2a20d676))
+
 ## [0.2.1](https://github.com/PubCyBerry/kstack/compare/v0.2.0...v0.2.1) (2026-12-18)
 
 
