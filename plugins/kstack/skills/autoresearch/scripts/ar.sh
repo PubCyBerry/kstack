@@ -196,14 +196,14 @@ cmd_trial() {
   local par="${C[measure.parallel]:-false}"; [ "$par" = true ] || { lock "$AR_HOME/lock"; load; calm; }
   tr="$(G rev-parse "$TRUNK")"; [ "$KIND" = pareto ] && tr="${ST[base]}"; VERDICT=; REASON=; DROPS=; RAW=
   if [ "$KIND" = pareto ]; then cand="$c0"; else cand="$(rebase_on "$c0" "$tr")" || { VERDICT=conflict; REASON="최신 trunk와 충돌"; }; fi
-  [ -n "$VERDICT" ] || try "$cand" "$tr"
+  [ -n "$VERDICT" ] || try "$cand" "$tr"; local measured="$cand"
   lock "$STATE/lock.commit"; load
   if [ "$par" = true ] && [ "$KIND" != pareto ] && [ "$tr" != "$(G rev-parse "$TRUNK")" ] && [[ $VERDICT =~ ^(accepted|supported|refuted|unresolved)$ ]]; then tr="$(G rev-parse "$TRUNK")"; cand="$(rebase_on "$c0" "$tr")" && { [ "$KIND" = research ] || try "$cand" "$tr"; } || { VERDICT=conflict; REASON="최신 trunk와 충돌"; }; fi
   if [ "$par" = true ] && [ "$KIND" = pareto ] && [ "$VERDICT" = accepted ]; then local r; r="$(stats pareto "$RAW" "$STATE"/front/*)"; DROPS="$(sed -n 's/^drop //p' <<< "$r")"; [[ $r == accept* ]] || { VERDICT=rejected; REASON="${r#* }"; }; fi
   local next="$parent" m=${ST[miss]}
   case "$VERDICT" in
     accepted) m=0; next="$cand"; if [ "$KIND" = pareto ]; then stats summary "$RAW" | awk '{print $1,$2,$3,$4,$5}' > "$STATE/front/$ID"; cp "$STATE/front/$ID" "$STATE/acc/$ID"; printf '%s' "$cand" > "$STATE/acc/$ID.commit"; for f in $DROPS; do rm -f "$STATE/front/$f"; G update-ref -d "$REFS/frontier/$f" 2>/dev/null; done; G update-ref "$REFS/frontier/$ID" "$cand"; else G update-ref "$TRUNK" "$cand" "$tr"; fi; save since $((ST[since] + 1));;
-    supported|refuted|unresolved) [ "$VERDICT" = unresolved ] && m=$((m + 1)) || m=0; G update-ref "$TRUNK" "$cand" "$tr";;
+    supported|refuted|unresolved) [ "$VERDICT" = unresolved ] && m=$((m + 1)) || m=0; G update-ref "$TRUNK" "$cand" "$tr"; cand="$measured"; G update-ref "$REFS/measured/$(printf %04d $ID)" "$cand";;
     *) m=$((m + 1));;
   esac
   [ "$KIND" = pareto ] || next="$(G rev-parse "$TRUNK")"; save miss $m; printf '%s\t%s\n' "$approach" "$VERDICT" >> "$STATE/approach.tsv"
@@ -266,7 +266,7 @@ cmd_finish() {
   elif [ "$KIND" = pareto ]; then [ -n "$pick" ] || die "대표 구성을 최대 3개 선택하십시오: --pick 3,9"; [ "$(tr ',' '\n' <<< "$pick" | wc -l)" -le 3 ] || die "대표 구성은 최대 3개입니다."; [ "${ST[since]}" -gt 0 ] && audit; for id in ${pick//,/ }; do G rev-parse -q --verify "$REFS/frontier/$id" >/dev/null || die "프런티어에 없는 구성입니다: $id"; done
   else for id in $(grep -E '"verdict":"(supported|refuted)"' "$STATE/ledger.jsonl" | sed 's/.*"type":"trial","id":\([0-9]*\).*/\1/'); do pick+="${pick:+,}$id"; done; fi
   for id in ${pick//,/ }; do HYP=
-    case "$KIND" in single) c="$(G rev-parse "$TRUNK")";; pareto) c="$(G rev-parse "$REFS/frontier/$id")";; *) c="$(G rev-parse "$TRUNK")"; HYP="$(grep "\"type\":\"trial\",\"id\":$id," "$STATE/ledger.jsonl" | sed 's/.*"hypothesis":"\([^"]*\)".*/\1/')";; esac
+    case "$KIND" in single) c="$(G rev-parse "$TRUNK")";; pareto) c="$(G rev-parse "$REFS/frontier/$id")";; *) c="$(G rev-parse "$REFS/measured/$(printf %04d "$id")")"; HYP="$(grep "\"type\":\"trial\",\"id\":$id," "$STATE/ledger.jsonl" | sed 's/.*"hypothesis":"\([^"]*\)".*/\1/')";; esac
     a="$(place base "${ST[base]}")" && b="$(place cand "$c")" || die "build에 실패했습니다."; correct "$b" || die "최종 구성이 정확성 검사를 통과하지 못했습니다: $id"; raw="$STATE/raw/sealed-$id"; pairs $n sealed $seed "$a" "$b" "$raw" || die "봉인 입력 측정에 실패했습니다: $(tail -n 3 "$STATE/logs/last.err")"
     if [ "$KIND" = research ]; then r="$(verdict_research "$raw")"; else r="$(stats summary "$raw" | awk -v g=" ${GOALS[*]} " 'index(g," "$1" ")&&$4>2*$5&&$4>0{x=1}END{print x?"confirmed 개선 확인":"unconfirmed 확인된 개선 없음"}')"; l="$(stats single "$raw")"; [[ $l == limit* ]] && r="unconfirmed ${l#limit }"; fi
     out+="${out:+,}{\"id\":\"$id\",\"commit\":\"$c\",\"result\":\"${r%% *}\",\"reason\":$(js "${r#* }"),\"metrics\":{$(mjson "$raw")}}"; say "봉인 입력, $id: ${r#* }"; stats summary "$raw" | while read -r k x v g s _; do say "  $k: $x → $v (개선폭 $g ± $s)"; done

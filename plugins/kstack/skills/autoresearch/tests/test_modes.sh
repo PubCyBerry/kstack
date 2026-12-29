@@ -20,7 +20,15 @@ if want research; then begin r; toy_eval $'[goal]\nkind = research\n[metric "eff
 [ "$AR_HYPOTHESIS" = null ] && e=0 || e="$(cat "src/$AR_HYPOTHESIS")"; awk -v e="$e" -v s="$AR_SEED" 'BEGIN{printf "metric effect %.4f\n",e+(s%2?.4:-.4)}'
 M
   go research; h() { echo "$2" > "src/$1"; ar trial --approach a --title "$1" --why w --hypothesis "$1"; }
-  has "supported" "$(h h1 3)" "supported"; has "refuted" "$(h h2 0.2)" "refuted"; has "unresolved" "$(h h3 1.0)" "unresolved"; o="$(ar finish --reason t)"; has "retested on sealed inputs" "$o" "봉인 입력, 2"; fi
+  has "supported" "$(h h1 3)" "supported"; has "refuted" "$(h h2 0.2)" "refuted"; has "unresolved" "$(h h3 1.0)" "unresolved"; o="$(ar finish --reason t)"; has "retested on sealed inputs" "$o" "봉인 입력, 2"
+  begin rc; toy_eval $'[goal]\nkind = research\n[metric "effect"]\nlabel = 효과\nbetter = higher\nminEffect = 1'; sed -i 's/^command = bash .*/&\nparallel = true/' .autoresearch/contract.conf
+  cat > .autoresearch/measure.sh <<'M'
+[ "$AR_HYPOTHESIS" = null ] && e=0 || e="$(cat src/shared)"; [ "$AR_HYPOTHESIS" != slow ] || { touch "$SLOW"; while [ ! -e "$SLOW.go" ]; do sleep .2; done; }; awk -v e="$e" -v s="$AR_SEED" 'BEGIN{printf "metric effect %.4f\n",e+(s%2?.4:-.4)}'
+M
+  export SLOW="$T/slow"; go research; echo 3 > src/shared; has "shared code, effect 3" "$(ar trial --approach a --title t1 --why w --hypothesis h1)" "supported"; ar worker >/dev/null
+  cd "$T/repo/.claude/worktrees/ar-rc-w2"; echo x > src/note; ar trial --approach b --title t2 --why w --hypothesis slow > "$T/slow.out" & while [ ! -e "$SLOW" ]; do sleep .2; done
+  wt rc; echo 0 > src/shared; has "later trial changes the shared code" "$(ar trial --approach a --title t3 --why w --hypothesis h3)" "refuted"; touch "$SLOW.go"; wait; has "measured before the change" "$(cat "$T/slow.out")" "supported"
+  wt rc; o="$(ar finish --reason t)"; for i in 1:3 2:3 3:0; do has "trial ${i%:*} rechecked at its own commit" "$(grep -A1 "봉인 입력, ${i%:*}:" <<< "$o")" "효과 ${i#*:},"; done; fi
 if want swarm; then begin s; toy_eval $'[metric "time"]\nlabel = 시간\nbetter = lower\nminEffect = 2%'; echo "one" > "$T/x"; go swarm
   o="$(ar worker)"; has "second worktree" "$o" "작업자 2"; has "worker limit" "$(ar worker)" "2개입니다"; allowed "worker may edit its own worktree" Edit file_path "$T/repo/.claude/worktrees/ar-s-w2/src/f.txt"
   cd "$T/repo/.claude/worktrees/ar-s-w2"; echo add > src/new.txt; echo '95 0 80' > src/f.txt; wt s; echo other > src/other.txt; echo '100 0 80' > src/f.txt; o="$(step '90 0 80' one)"; has "first worker accepted" "$o" "accepted"
