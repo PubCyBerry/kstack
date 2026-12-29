@@ -37,7 +37,7 @@ metadata:
 
 목표를 받아 가설을 세우고, 변경 하나를 측정해 채택하거나 버리는 과정을 반복한다. 판정, 이력, 규칙은 실행기 `scripts/ar.sh`가 맡고, 에이전트는 가설, 구현, 보고서를 맡는다.
 
-명령은 모두 `bash "${CLAUDE_SKILL_DIR}/scripts/ar.sh" <명령>` 형식으로, 실험용 worktree에서 **한 번에 하나씩** 실행한다. Git Bash가 없는 Windows에서는 `ar.ps1`을 같은 방식으로 실행한다. 측정이 10분을 넘을 수 있으면 백그라운드로 실행한다.
+명령은 모두 `bash "${CLAUDE_SKILL_DIR}/scripts/ar.sh" <명령>` 형식으로, 실험용 worktree에서 **한 번에 하나씩** 실행한다. Git Bash가 없는 Windows에서는 `ar.ps1`을 같은 방식으로 실행한다. 측정이 10분을 넘을 수 있으면 백그라운드로 실행하고, 끝날 때까지 같은 worktree의 파일을 수정하지 않는다. 이때 수정한 내용은 `refs/autoresearch/<이름>/unmeasured/`로 옮겨진다.
 
 ## 1. 계약서 작성
 
@@ -78,7 +78,7 @@ metadata:
 
 ## 4. 종료
 
-1. 작성 과정을 모르는 서브에이전트에게 채택된 변경의 diff만 전달해, 특정 입력에 맞춘 코드가 있는지 확인받는다. 문제가 있으면 고쳐서 시도로 측정한다. 그다음 `ar.sh finish`를 실행한다. 예산이 남아 있으면 `--reason`에 사유를 적고, 지표가 여러 개이면 `--pick 3,9`처럼 활용 목적이 다른 대표 구성을 최대 3개 고른다. 측정이 중단되면 `ar.sh finish`를 다시 실행한다. 실행기가 효과 없는 변경을 정리하고, 봉인 입력을 한 번 측정한 뒤 `autoresearch/<이름>/result` 브랜치를 만든다.
+1. 작성 과정을 모르는 서브에이전트에게 채택된 변경의 diff만 전달해, 특정 입력에 맞춘 코드가 있는지 확인받는다. 문제가 있으면 고쳐서 시도로 측정한다. 그다음 `ar.sh finish`를 실행한다. 예산이 남아 있으면 `--reason`에 사유를 적고, 지표가 여러 개이면 `--pick 3,9`처럼 활용 목적이 다른 대표 구성을 최대 3개 고른다. 측정이 중단되면 `ar.sh finish`를 다시 실행한다. 종료할 때의 감사에서 남는 변경이 없고 예산이 남아 있으면 종료하지 않으므로 시도를 계속한다. 실행기가 효과 없는 변경을 정리하고, 봉인 입력을 한 번 측정한 뒤 `autoresearch/<이름>/result` 브랜치를 만든다.
 2. `ar.sh data`로 결과를 내보내고, `references/report-rules.md`에 따라 `.ar-report/report.html`을 작성한다. 레이아웃은 내용에 맞게 자유롭게 정한다. `assets/examples/`의 견본은 사용자의 취향을 보여 주는 예시다. 파일이 크므로 전체를 읽지 말고 `check-report.sh`로 캡처해서 본다. 그림은 `references/drawing-figures.md`를 참고한다.
 3. 규칙 문서의 "작성과 검수 순서"에 따라 자동 검사와 서브에이전트 검수를 거친다. `ar.sh report .ar-report/report.html`이 통과해야 끝난다.
 4. 최종 보고서를 사용자에게 전달하고, 원래 저장소 폴더로 이동해 `ar.sh -C <worktree> close`를 실행한다. Windows에서는 현재 폴더를 삭제할 수 없기 때문이다. main 병합, push, PR 생성은 사용자가 요청할 때만 한다.

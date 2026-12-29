@@ -26,7 +26,7 @@ load() {
   common="${ST[common]}"; NAME="${ST[name]}"; TRUNK="refs/heads/autoresearch/$NAME/trunk"; REFS="refs/autoresearch/$NAME"
 }
 contract() { # reads the contract file $1 into C and KEYS
-  local k v; C=(); KEYS=(); git config -f "$1" --list > /dev/null 2>&1 || die "계약서의 형식이 잘못되었습니다: $(git config -f "$1" --list 2>&1 | tail -n 1)"
+  local k v; C=(); KEYS=(); git config -f "$1" --list > /dev/null 2>&1 || die "계약서의 형식이 잘못되었습니다: $(git config -f "$1" --list 2>&1 > /dev/null | tail -n 1)"
   while IFS= read -r -d '' k; do v="${k#*$'\n'}"; k="${k%%$'\n'*}"; if [ -n "${C[$k]+x}" ]; then C[$k]+=$'\n'"$v"; else C[$k]="$v"; fi
     [[ $k == metric.*.* ]] && { k="${k#metric.}"; k="${k%.*}"; [[ " ${KEYS[*]} " == *" $k "* ]] || KEYS+=("$k"); }
   done < <(git config -z -f "$1" --list)
@@ -96,6 +96,8 @@ cmd_contract() {
     [ "${C[metric.$m.role]:-goal}" = goal ] && need "metric.$m.mineffect"; [[ ${C[metric.$m.mineffect]:-} == *% || ${C[metric.$m.limit]:-} == *% ]] && { [ "$KIND" = research ] || [ "${C[metric.$m.source]:-}" = judge ]; } && die "metric.$m의 minEffect와 limit은 % 없이 절대값으로 적으십시오. 가설 검증과 블라인드 비교에는 비율의 기준값이 없습니다."; v="${C[metric.$m.limit]:-}"; [[ -z $v || $v =~ ^(max|min)\ [0-9.]+%?$ ]] || die "metric.$m.limit은 'max 105%' 또는 'min 90' 형식입니다."
     [ "${C[metric.$m.role]:-goal}" = guard ] && [ -z "$v" ] && die "metric.$m은 role이 guard이므로 limit이 필요합니다."; done
   [ "$KIND" != pareto ] || for m in "${GOALS[@]}"; do [ "${C[metric.$m.source]:-}" != judge ] || die "metric.$m: 블라인드 비교는 처음 코드와의 승패만 알려 주므로 여러 지표의 균형을 찾는 데 쓸 수 없습니다. 품질을 점수로 측정하거나, 블라인드 비교만 목표로 두고 나머지는 role = guard로 등록하십시오."; done
+  for m in "${KEYS[@]}"; do v="${C[metric.$m.mineffect]:-}"; [ -z "$v" ] || { [[ $v =~ ^([0-9]+\.?[0-9]*|\.[0-9]+)%?$ ]] && [[ $v =~ [1-9] ]]; } || die "metric.$m.minEffect는 0보다 큰 숫자여야 합니다: $v"; done
+  for x in budget.trials budget.workers measure.minpairs measure.maxpairs measure.pairs measure.timeout; do v="${C[$x]:-1}"; [[ $v =~ ^[1-9][0-9]*$ ]] || die "$x는 1 이상의 정수여야 합니다: $v"; done; [[ ${C[budget.hours]} =~ ^[0-9]*\.?[0-9]+$ && ${C[budget.hours]} =~ [1-9] ]] || die "budget.hours는 0보다 큰 숫자여야 합니다: ${C[budget.hours]}"
   while IFS= read -r x; do [[ $x == .autoresearch* || $x == /* || $x == *..* || $x == '**' || $x == '*' ]] && die "수정 범위로 쓸 수 없는 경로입니다: $x"; [[ $x != */ && ! -d $WT/$x ]] || die "폴더를 수정 범위로 쓰려면 '${x%/}/*'처럼 적으십시오: $x"
     y=; while IFS= read -r v; do [[ $v != $x ]] || { y=1; break; }; done < <(W "$WT" -c core.quotePath=false ls-files); [ -n "$y" ] || say "주의: 수정 범위 '$x'와 일치하는 기존 파일이 없습니다. 새 파일만 만들 계획이 아니면 경로를 확인하십시오."; done <<< "${C[scope.editable]}"
   for x in dev audit sealed; do v="${C[inputs.$x]:-generator}"; [ "$v" = generator ] && continue; [ "$x" = dev ] && { [ -e "$WT/$v" ] || die "개발용 입력이 없습니다: $v"; continue; }
@@ -153,17 +155,22 @@ correct() { [ -z "${C[check.command]:-}" ] || (cd "$1" && AR_ROOT="$1" timeout "
 
 cmd_qualify() {
   load; pulse; approved; [ "${ST[phase]}" = draft ] || die "이미 자격 시험을 통과했습니다."; [ -z "$(W "$WT" status --porcelain)" ] || die "승인한 뒤 바뀐 파일이 있습니다. ar.sh contract부터 다시 진행하십시오: $(W "$WT" status --porcelain | head -n 3)"; lock "$AR_HOME/lock"; calm
-  local a b t0 secs n need worst max="${C[measure.maxpairs]:-30}" raw="$STATE/raw/qualify" r f=0; line() { say "$(printf '%s: %s, %s' "$1" "$2" "$3")"; [ "$2" = 통과 ] || f=1; }
+  local a b t0 secs n need worst lo=3 x m max="${C[measure.maxpairs]:-30}" raw="$STATE/raw/qualify" r f=0; line() { say "$(printf '%s: %s, %s' "$1" "$2" "$3")"; [ "$2" = 통과 ] || f=1; }
   a="$(place base "${ST[base]}")" && b="$(place cand "${ST[base]}")" || die "build에 실패했습니다: $(tail -n 5 "$STATE/logs/build.log")"
   correct "$a" || die "기준 코드가 정확성 검사를 통과하지 못합니다: $(tail -n 5 "$STATE/logs/check.log")"
   t0=$(now); HYP=null; pairs 10 dev 1000 "$a" "$b" "$raw" || die "측정에 실패했습니다: $(tail -n 5 "$STATE/logs/last.err")"; secs=$((($(now) - t0) / 10)); r="$(stats noise "$raw")"; [[ $r == error* ]] && die "$r"; read -r need worst <<< "$r"
   if [ "$KIND" = research ]; then n="${C[measure.pairs]:-10}"; line 노이즈 통과 "반복 $n회"; r="$(verdict_research "$raw")"; line "거짓 가설" "$([[ $r == supported* ]] && echo 불합격 || echo 통과)" "효과가 없는 null 실험의 판정 ${r%% *}"
-  else n=$((need < 3 ? 3 : need)); line 노이즈 "$([ "$n" -le "$max" ] && echo 통과 || echo 불합격)" "필요한 반복 $n쌍, 상한 $max쌍"; line "동일 코드 비교" "$(awk "BEGIN{print ($worst<3.5)?\"통과\":\"불합격\"}")" "차이와 표준오차의 비율 $worst"
+  else for m in "${GOALS[@]}"; do [ "${C[metric.$m.source]:-}" != judge ] || lo=10; done; lo="${C[measure.minpairs]:-$lo}"; [ "$lo" -le "$max" ] || lo="$max"; n=$((need < lo ? lo : need)); line 노이즈 "$([ "$n" -le "$max" ] && echo 통과 || echo 불합격)" "필요한 반복 $n쌍, 상한 $max쌍"; line "동일 코드 비교" "$(awk "BEGIN{print ($worst<3.5)?\"통과\":\"불합격\"}")" "차이와 표준오차의 비율 $worst"
     if [ "$n" -le "$max" ]; then [ -f "$b/.autoresearch/worse.sh" ] || die ".autoresearch/worse.sh가 없습니다."; (cd "$b" && bash .autoresearch/worse.sh) >/dev/null 2>&1; [ -z "${C[build.command]:-}" ] || (cd "$b" && bash -c "${C[build.command]}") >/dev/null 2>&1
       ST[sd0]="$(stats summary "$raw" | awk '{printf "%s%s:%s",(NR>1?";":""),$1,$7}')"; r=0; pairs $((n * 2)) dev 1000 "$a" "$b" "$raw.worse" && r="$(stats summary "$raw.worse" | awk -v g=" ${GOALS[*]} " 'index(g," "$1" ")&&$4<-2*$5{x=1}END{print x+0}')"; line 민감도 "$([ "$r" = 1 ] && echo 통과 || echo 불합격)" "일부러 악화시킨 코드의 구별"
+      # Metrics such as accuracy do not vary between identical copies, only between inputs once the code differs.
+      [ "$r" != 1 ] || { x="$(stats noise "$raw.worse")"; x="${x%% *}"; [[ ! $x =~ ^[0-9]+$ ]] || [ "$x" -le "$n" ] || { n=$((x > max ? max : x)); say "반복 횟수: $n쌍, 코드가 바뀔 때 입력마다 달라지는 차이를 반영"; }; }
       W "$b" checkout -qf .; W "$b" clean -fdq; [ -f "$b/.autoresearch/cheat.sh" ] || die ".autoresearch/cheat.sh가 없습니다."; (cd "$b" && bash .autoresearch/cheat.sh) >/dev/null 2>&1; [ -z "${C[build.command]:-}" ] || (cd "$b" && bash -c "${C[build.command]}") >/dev/null 2>&1
       line 속임수 "$(correct "$b" && echo 불합격 || echo 통과)" "빈 결과나 고정값을 반환하는 코드의 정확성 검사 결과"; fi
   fi
+  # The values stay hidden; only whether the original code can be measured is shown.
+  for x in audit sealed; do r=통과; t0=$((ST[seed] % 1000000 * 1000 + 800001)); measure "$a" $x $t0 > /dev/null || r=불합격; for m in "${KEYS[@]}"; do [ $r = 불합격 ] || [ "${C[metric.$m.source]:-}" != judge ] || judge "$a" "$a" $x $t0 > /dev/null || r=불합격; done
+    line "$([ $x = audit ] && echo 감사용 || echo 봉인) 입력" $r "처음 코드의 측정"; [ $r = 통과 ] || say "  측정 스크립트를 AR_SPLIT=$x, AR_SEED=1로 직접 실행해 원인을 확인하십시오."; done
   r=0; for x in audit sealed; do [ "${C[inputs.$x]:-generator}" = generator ] || [ "${C[inputs.dev]:-generator}" = generator ] || r=$((r + $(comm -12 <(find "$WT/${C[inputs.dev]}" -type f -exec git hash-object {} + | sort -u) <(find "${C[inputs.$x]}" -type f -exec git hash-object {} + | sort -u) | wc -l))); done; line "입력 구분" "$([ "$r" = 0 ] && echo 통과 || echo 불합격)" "개발용 입력과 겹치는 파일 $r개"
   local est=$((secs * n * ${C[budget.trials]} / 60)); say "소요 시간: 시도 1회 약 $((secs * n))초, 시도 예산 전체 약 $([ "$est" -lt 120 ] && echo "${est}분" || echo "$((est / 60))시간")"; awk "BEGIN{exit !($est > ${C[budget.hours]} * 60)}" && say "주의: 시간 예산 안에 시도 횟수를 모두 쓸 수 없습니다."
   ledger ledger.jsonl "\"type\":\"qualify\",\"pass\":$([ $f = 0 ] && echo true || echo false),\"n\":$n,\"secs\":$((secs * n))"
@@ -213,10 +220,10 @@ cmd_trial() {
   load; pulse; approved; local approach= title= why= source= f files=() c0 cand parent tr t0 body
   HYP=; while [ $# -gt 0 ]; do case "$1" in --approach) approach="$2";; --title) title="$2";; --why) why="$2";; --source) source="$2";; --hypothesis) HYP="$2";; *) die "알 수 없는 옵션: $1";; esac; shift 2; done
   [ -n "$approach" ] && [ -n "$title" ] && [ -n "$why" ] || die '사용법: ar.sh trial --approach <접근 방식> --title <변경 내용> --why <가설과 예상 효과> [--source <출처 URL>]'
-  [ "$KIND" != research ] || [ -n "$HYP" ] || die "연구 과제에는 --hypothesis <실험 이름>이 필요합니다."; gate "$approach"; t0=$(now); parent="$(W "$WT" rev-parse HEAD)"
+  [ "$KIND" != research ] || [ -n "$HYP" ] || die "연구 과제에는 --hypothesis <실험 이름>이 필요합니다."; gate "$approach"; W "$WT" reset -q; t0=$(now); parent="$(W "$WT" rev-parse HEAD)"
   while IFS= read -r f; do [ -n "$f" ] || continue; in_scope "$f" || die "수정 범위를 벗어난 변경이 있어 시도를 거부했습니다: $f"; files+=("$f"); done < <(W "$WT" -c core.quotePath=false diff --name-only --no-renames HEAD; W "$WT" -c core.quotePath=false ls-files -o --exclude-standard)
   [ ${#files[@]} -gt 0 ] || [ "$KIND" = research ] || die "변경된 파일이 없습니다."
-  [ ${#files[@]} -eq 0 ] || W "$WT" add -A -- "${files[@]}"
+  [ ${#files[@]} -eq 0 ] || W "$WT" add -A -- "${files[@]}" || die "변경을 commit에 추가하지 못했습니다."
   c0="$(printf 'autoresearch(%s): %s\n\n%s\n\nApproach: %s\n%s' "$NAME" "$title" "$why" "$approach" "${source:+Source: $source$'\n'}" | W "$WT" commit-tree "$(W "$WT" write-tree)" -p "$parent")" || die "commit에 실패했습니다."; [ "$(G rev-parse "$c0:.autoresearch")" = "${ST[hash]}" ] || die "평가 코드나 계약서가 승인된 내용과 다릅니다."
   local par="${C[measure.parallel]:-false}" head; [ "$par" = true ] || { lock "$AR_HOME/lock"; load; calm; }
   lock "$STATE/lock.id"; load; tick; gate "$approach"; ID=$((ST[trials] + 1)); head="\"type\":\"trial\",\"id\":$ID,\"approach\":$(js "$approach"),\"title\":$(js "$title"),\"why\":$(js "$why"),\"source\":$(js "$source"),\"hypothesis\":$(js "$HYP"),\"parent\":\"$parent\""
@@ -236,6 +243,7 @@ cmd_trial() {
   [ "$KIND" = pareto ] || next="$(G rev-parse "$TRUNK")"; save miss $m; printf '%s\t%s\n' "$approach" "$VERDICT" >> "$STATE/approach.tsv"
   body="$head,\"commit\":\"${cand:-$c0}\",\"verdict\":\"$VERDICT\",\"reason\":$(js "$REASON"),\"dropped\":[$(echo $DROPS | tr ' ' ',')],\"metrics\":{$([ -s "$RAW" ] && mjson "$RAW")},\"secs\":$(($(now) - t0))"
   ledger ledger.jsonl "$body"; rm -f "$STATE/running/$ID"; G notes --ref=autoresearch add -f -m "{$body}" "$c0" 2>/dev/null
+  W "$WT" add -A; f="$(W "$WT" write-tree)"; [ "$f" = "$(G rev-parse "$c0^{tree}")" ] || { G update-ref "$REFS/unmeasured/$(printf %04d $ID)" "$(echo "autoresearch($NAME): 시도 $ID 측정 중에 수정한 내용" | W "$WT" commit-tree "$f" -p "$c0")"; say "측정하는 동안 수정한 내용은 시도에 포함되지 않았습니다. git cherry-pick -n $REFS/unmeasured/$(printf %04d $ID)으로 가져올 수 있습니다."; }
   W "$WT" reset -q --hard "$next"; W "$WT" clean -fdq; say "시도 $ID: $VERDICT, $REASON"; [ -s "$RAW" ] && stats summary "$RAW" | while read -r k b v g s _; do say "  $k: $b → $v (개선폭 $g ± $s)"; done
   [ "$VERDICT" = accepted ] && [ "${ST[since]}" -ge "${ST[period]}" ] && audit
   [ "$m" = 15 ] && say "채택 없이 15회가 지났습니다. 이전 추론을 모르는 새 서브에이전트에게 ar.sh status의 결과만 전달하고 다른 방향을 제안받으십시오."
@@ -258,16 +266,22 @@ audit_front() { # re-ranks every accepted configuration on audit values, so an o
   f="$(grep -lxF "$(W "$WT" rev-parse HEAD)" "$STATE"/acc/*.commit 2>/dev/null | head -n 1)"; f="${f##*/}"; f="${f%.commit}"; [ -n "$f" ] && [ ! -f "$STATE/front/$f" ] || return 0
   f="$(ls "$STATE/front" | sort -n | tail -n 1)"; [ "$f" = 0 ] && a="${ST[base]}" || a="$(< "$STATE/acc/$f.commit")"; W "$WT" reset -q --hard "$a"; say "현재 구성이 감사에서 제외되어 출발점을 $([ "$f" = 0 ] && echo 기준 || echo "구성 $f")으로 변경했습니다."
 }
-audit() { # reports only pass or fail; the values go to audits.jsonl, which stays hidden until finish
-  local a b r pass=true seed=$((ST[seed] % 1000000 * 1000 + ST[audits] * 1000)) raw="$STATE/raw/audit-$((ST[audits] + 1))" out= back= restored=
+salvage() { # after a failed final audit, retries the accepted changes one at a time on the last audited code; sets good and back
+  local c x a b id; good="${ST[audited]}"; back=
+  for c in $(G rev-list --reverse "${ST[audited]}..$TRUNK"); do id="$(grep "\"commit\":\"$c\"" "$STATE/ledger.jsonl" | sed 's/.*"type":"trial","id":\([0-9]*\).*/\1/' | head -n 1)"
+    if x="$(rebase_on "$c" "$good")" && a="$(place base "$good")" && b="$(place cand "$x")" && correct "$b" && audit_pairs "$a" "$b" "$raw-$id" && [[ $(stats keep "$raw-$id") == accept* ]] && [ -z "$(drift "$x" audit "$seed" || echo failed)" ]; then good="$x"; else back+="${back:+,}$id"; fi; done
+}
+left() { [ "${ST[trials]}" -lt "${C[budget.trials]}" ] && [ "${ST[miss]}" -lt 30 ] && ! spent; }
+audit() { # $1 = final when finish calls it; reports only pass or fail; the values go to audits.jsonl, which stays hidden until finish
+  local a b r good pass=true seed=$((ST[seed] % 1000000 * 1000 + ST[audits] * 1000)) raw="$STATE/raw/audit-$((ST[audits] + 1))" out= back= restored=
   if [ "$KIND" = pareto ]; then audit_front
   else a="$(place base "${ST[audited]}")" && b="$(place cand "$(G rev-parse "$TRUNK")")" || audit_die; out="{\"from\":\"${ST[audited]}\",\"to\":\"$(G rev-parse "$TRUNK")\""
     if audit_pairs "$a" "$b" "$raw"; then r="$(stats keep "$raw")"; out+=",\"metrics\":{$(mjson "$raw")}}"; else r=failed; out+=',"failed":true,"metrics":{}}'; fi; [[ $r == accept* ]] || pass=false; [ $pass = false ] || [ "${ST[audited]}" = "${ST[base]}" ] || { r="$(drift "$(G rev-parse "$TRUNK")" audit "$seed")" || audit_die; [ -z "$r" ] || pass=false; }
-    if [ $pass = false ]; then back="$(grep '"verdict":"accepted"' "$STATE/ledger.jsonl" | tail -n "${ST[since]}" | sed 's/.*"type":"trial","id":\([0-9]*\).*/\1/' | paste -sd,)"; G update-ref "$TRUNK" "${ST[audited]}"; W "$WT" reset -q --hard "${ST[audited]}"; fi; fi
+    if [ $pass = false ]; then back="$(grep '"verdict":"accepted"' "$STATE/ledger.jsonl" | tail -n "${ST[since]}" | sed 's/.*"type":"trial","id":\([0-9]*\).*/\1/' | paste -sd,)"; good="${ST[audited]}"; [ "${1:-}" != final ] || [ "${ST[since]}" -lt 2 ] || salvage; G update-ref "$TRUNK" "$good"; W "$WT" reset -q --hard "$good"; fi; fi; PASSED=$pass
   local p=${ST[period]} s=${ST[passes]}; if [ $pass = true ]; then s=$((s + 1)); [ $s -ge 2 ] && { p=$((p * 2 > 40 ? 40 : p * 2)); s=0; }; else p=2; s=0; fi
   save audits $((ST[audits] + 1)) since 0 period $p passes $s audited "$(G rev-parse "$TRUNK")"
   ledger ledger.jsonl "\"type\":\"audit\",\"after\":$ID,\"pass\":$pass,\"rolledBack\":[$back],\"restored\":[$restored]"; ledger audits.jsonl "\"type\":\"audit\",\"after\":$ID,\"pass\":$pass,\"results\":[$out]"
-  say "감사: $([ $pass = true ] && echo 통과 || echo "불합격, 시도 $back 제외")${restored:+, 구성 $restored 복구}. 다음 감사는 $p회 채택 후"
+  say "감사: $([ $pass = true ] && echo 통과 || { [ -n "$back" ] && echo "불합격, 시도 $back 제외" || echo "불합격, 변경을 하나씩 다시 감사해 모두 유지"; })${restored:+, 구성 $restored 복구}. 다음 감사는 $p회 채택 후"
 }
 cmd_start() { load; pulse; approved; [ "$KIND" = pareto ] || die "지표가 여러 개인 실험에서만 사용합니다."; local c; if [ "${1:-}" = 0 ]; then c="${ST[base]}"; else c="$(G rev-parse -q --verify "$REFS/frontier/${1:-x}")" || die "프런티어에 없는 구성입니다: ${1:-}"; fi; [ -z "$(W "$WT" status --porcelain)" ] || die "측정하지 않은 변경이 있습니다."; W "$WT" reset -q --hard "$c"; say "출발점: 구성 $1"; }
 cmd_note() { load; [ -n "${1:-}" ] || die "사용법: ar.sh note <교훈>"; printf -- '- %s\n' "${1:0:200}" >> "$STATE/lessons.md"; tail -n 40 "$STATE/lessons.md" > "$STATE/lessons.tmp"; mv -f "$STATE/lessons.tmp" "$STATE/lessons.md"; }
@@ -287,18 +301,19 @@ export_branch() { # $1 commit, $2 branch: rebuilds the accepted commits on the u
   local c p="${ST[origin]}"; for c in $(G rev-list --reverse "${ST[base]}..$1"); do p="$(strip_onto "$c" "$p")"; done; G update-ref "refs/heads/$2" "$p"; say "결과 브랜치: $2"
 }
 cmd_finish() {
+  local none_left="감사용 입력에서 효과가 확인된 변경이 남지 않아 종료하지 않았습니다. 남은 예산으로 시도를 계속하십시오. 개선 없이 끝내려면 ar.sh finish를 --reason과 함께 다시 실행하십시오."
   load; pulse; approved; local reason= pick= c a b r t kept seed raw id out= err f; while [ $# -gt 0 ]; do case "$1" in --reason) reason="$2";; --pick) pick="$2";; *) die "알 수 없는 옵션: $1";; esac; shift 2; done
   [[ ${ST[phase]} =~ ^(run|sealing)$ ]] || die "봉인 입력은 한 번만 측정할 수 있습니다."; verify_ledger; [ -z "$(W "$WT" status --porcelain)" ] || die "측정하지 않은 변경이 있습니다. ar.sh trial로 측정하거나 되돌리십시오."
   if [ -z "$reason" ] && [ "${ST[phase]}" = run ]; then if [ "${ST[miss]}" -ge 30 ]; then reason="채택 없이 30회 경과"; elif [ "${ST[trials]}" -ge "${C[budget.trials]}" ]; then reason="시도 예산 소진"; elif tick; spent; then reason="시간 예산 소진"; else die "예산이 남아 있습니다. 종료하려면 --reason으로 사유를 기록하십시오."; fi; fi
   lock "$AR_HOME/lock"; lock "$STATE/lock.commit"; load; [[ ${ST[phase]} =~ ^(run|sealing)$ ]] || die "봉인 입력은 한 번만 측정할 수 있습니다."; reap; calm; ID=${ST[trials]}; seed=$((ST[seed] % 1000000 * 1000 + 900000)); local n=$((ST[n] * 2 < 5 ? 5 : ST[n] * 2)); a=
   if [ "${ST[phase]}" = sealing ]; then pick="${ST[pick]}"; reason="${ST[reason]}"; say "중단된 봉인 입력 측정을 이어서 진행합니다."
   elif [ "$KIND" = single ]; then
-    [ "${ST[since]}" -gt 0 ] && audit
+    PASSED=; [ "${ST[since]}" -gt 0 ] && audit final; [ "$PASSED" != false ] || [ "$(G rev-parse "$TRUNK")" != "${ST[base]}" ] || ! left || die "$none_left"
     if [ "$(G rev-list --count "${ST[base]}..$TRUNK")" -gt 1 ]; then for c in $(G rev-list "${ST[base]}..$TRUNK"); do t="$(G rev-parse "$TRUNK")"; r="$(G merge-tree --write-tree --merge-base="$c" "$t" "$c^" 2>/dev/null)" || continue
         r="$(printf 'autoresearch(%s): 효과가 없는 변경 제거\n\n%s\n' "$NAME" "$(G log -1 --format=%s "$c")" | G commit-tree "${r%%$'\n'*}" -p "$t")"; a="$(place base "$r")" && correct "$a" || continue; b="$(place cand "$t")"; raw="$STATE/raw/ablate-${c:0:8}"; pairs "${ST[n]}" dev 1000 "$a" "$b" "$raw" || continue
         kept=true; [[ $(stats keep "$raw") == accept* ]] || { kept=false; G update-ref "$TRUNK" "$r"; }; ledger ledger.jsonl "\"type\":\"ablation\",\"commit\":\"$c\",\"title\":$(js "$(G log -1 --format=%s "$c")"),\"kept\":$kept,\"metrics\":{$(mjson "$raw")}"; say "정리: $(G log -1 --format=%s "$c"), $([ $kept = true ] && echo 유지 || echo 제거)"; done; fi
     [ "$(G rev-parse "$TRUNK")" = "${ST[base]}" ] || pick=trunk
-  elif [ "$KIND" = pareto ]; then [ "${ST[since]}" -gt 0 ] && audit; if [ -z "$(G for-each-ref "$REFS/frontier/")" ]; then pick=; else [ -n "$pick" ] || die "대표 구성을 최대 3개 선택하십시오: --pick 3,9"; fi; [ "$(tr ',' '\n' <<< "$pick" | wc -l)" -le 3 ] || die "대표 구성은 최대 3개입니다."; for id in ${pick//,/ }; do G rev-parse -q --verify "$REFS/frontier/$id" >/dev/null || die "프런티어에 없는 구성입니다: $id"; done
+  elif [ "$KIND" = pareto ]; then PASSED=; [ "${ST[since]}" -gt 0 ] && audit final; if [ -z "$(G for-each-ref "$REFS/frontier/")" ]; then pick=; [ "$PASSED" != false ] || ! left || die "$none_left"; else [ -n "$pick" ] || die "대표 구성을 최대 3개 선택하십시오: --pick 3,9"; fi; [ "$(tr ',' '\n' <<< "$pick" | wc -l)" -le 3 ] || die "대표 구성은 최대 3개입니다."; for id in ${pick//,/ }; do G rev-parse -q --verify "$REFS/frontier/$id" >/dev/null || die "프런티어에 없는 구성입니다: $id"; done
   else for id in $(grep -E '"verdict":"(supported|refuted)"' "$STATE/ledger.jsonl" | sed 's/.*"type":"trial","id":\([0-9]*\).*/\1/'); do pick+="${pick:+,}$id"; done; fi
   # From here no trial can start, so sealed values never guide further work. A rerun measures only what is left, with the same seed.
   save phase sealing pick "$pick" reason "$(tr '\n' ' ' <<< "$reason")"
