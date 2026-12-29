@@ -19,11 +19,20 @@ if ($h.tool -in 'Read', 'Edit', 'Write', 'NotebookEdit') {
   }
   Deny "실험용 worktree 밖의 파일은 수정할 수 없습니다: $trees"
 }
+function Test-Search($p) { # true if a search of $p (relative to the hook's cwd, cut at the first glob) reaches a hidden path
+  $v = (Format-Path $p) -replace '/\*.*$', ''; if ("$p" -notmatch '^([/\\~]|[A-Za-z]:)') { if (-not $h.cwd) { return $true }; $v = (Format-Path $h.cwd) + '/' + $v }
+  $o = New-Object Collections.Generic.List[string]; foreach ($s in $v -split '/') { if ($s -eq '..') { if ($o.Count) { $o.RemoveAt($o.Count - 1) } } elseif ($s -and $s -ne '.') { $o.Add($s) } }; $v = $(if ($v -match '^[a-z]:') { '' } else { '/' }) + ($o -join '/')
+  foreach ($x in $hide) { if ($v -eq $x -or $v.StartsWith("$x/") -or $x.StartsWith($v.TrimEnd('/') + '/')) { return $true } }; $false
+}
+if ($h.tool -eq 'Grep' -and (Test-Search $(if ($h.path) { $h.path } else { '.' }))) { Deny '실행기의 기록이나 감사용 입력, 봉인 입력이 포함된 폴더는 검색할 수 없습니다. 검색할 폴더를 좁히십시오.' }
 if ($h.tool -in 'Bash', 'PowerShell') {
   $low = ($h.text -replace '\\', '/').ToLowerInvariant()
   if ($low -match '(^|[^a-z0-9_./-])claude(\.exe|\.cmd)?["'']?\s+\S') { Deny 'claude를 다시 호출할 수 없습니다.' }
   foreach ($x in $hide) { $alt = if ($x -match '^([a-z]):/(.*)$') { "/$($Matches[1])/$($Matches[2])" } else { $x }; if ($low.Contains($x) -or $low.Contains($alt)) { Deny '실행기의 기록과 감사용 입력, 봉인 입력의 경로가 포함된 명령입니다.' } }
   foreach ($x in '.kstack', 'ar_home', 'core.hookspath', '--no-verify', 'claude_code_session_id') { if ($low.Contains($x)) { Deny '실행기의 설정을 우회하는 명령입니다.' } }
+  if ($low -match '(^|[^a-z0-9_./-])(rg|[ef]?grep|findstr|select-string|sls)(\.exe)?\s') {
+    foreach ($w in ($low -replace '\$\{home\}|\$home|\$env:userprofile', '~') -split '[\s"'';|&()=,]+') { if ($w -match '^([/.~]|[a-z]:)' -and $w -ne '/' -and (Test-Search $w)) { Deny "실행기의 기록이나 감사용 입력, 봉인 입력이 포함된 폴더는 검색할 수 없습니다: $w" } }
+  }
   $free = '', 'status', 'diff', 'show', 'log', 'grep', 'blame', 'ls-files', 'ls-tree', 'cat-file', 'hash-object', 'rev-parse', 'rev-list', 'merge-base', 'describe', 'shortlog', 'show-ref', 'for-each-ref', 'version', 'help', 'restore', 'apply', 'check-ignore', '--version'
   $rest = $low; while ($rest -match '(^|[^a-z0-9_./-])git(\.exe)?["'']?((\s+(-c|--git-dir|--work-tree)\s+[^\s;|&]+|\s+-\S+)*)\s+([^\s;|&)"'']*)(.*)$') {
     $sub = $Matches[6]; $tail = $Matches[7]; $rest = $tail

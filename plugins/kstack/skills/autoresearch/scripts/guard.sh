@@ -3,9 +3,17 @@
 # every other session exits at once. Exit code 2 blocks the tool call. guard.ps1 holds the same rules.
 AR_HOME="${AR_HOME:-$HOME/.kstack/autoresearch}"
 deny() { printf 'autoresearch: %s\n' "$1" >&2; exit 2; }
-norm() { V="${1//\\//}"; V="${V,,}"; while [[ $V == *//* ]]; do V="${V//\/\///}"; done; [[ $V =~ ^/([a-z])/(.*)$ ]] && V="${BASH_REMATCH[1]}:/${BASH_REMATCH[2]}"; }
+norm() {
+  V="${1//\\//}"; [[ $V == "~" || $V == "~/"* ]] && V="${HOME//\\//}${V:1}"; V="${V,,}"
+  while [[ $V == *//* ]]; do V="${V//\/\///}"; done; while [[ $V == */./* ]]; do V="${V/\/.\///}"; done; [[ $V =~ ^/([a-z])(/.*)?$ ]] && V="${BASH_REMATCH[1]}:${BASH_REMATCH[2]}"
+}
+searches_hidden() { # true if a search of $1 (relative to the hook's cwd, cut at the first glob) reaches a hidden path
+  local p s o=() IFS=/ root= h; norm "$1"; p="${V%%/\**}"; [[ $V == /* || $V =~ ^[a-z]: ]] || { [ -n "$cwd" ] || return 0; norm "$cwd"; p="$V/$p"; }
+  [[ $p =~ ^[a-z]: ]] || root=/; set -f; for s in $p; do case "$s" in ''|.) ;; ..) [ ${#o[@]} -eq 0 ] || unset 'o[-1]';; *) o+=("$s");; esac; done; set +f; p="$root${o[*]}"
+  for h in "${hide[@]}"; do [[ $p == "$h" || $p == "$h"/* || $h == "${p%/}"/* ]] && return 0; done; return 1
+}
 here="${BASH_SOURCE[0]%/*}"
-{ IFS= read -r sid; IFS= read -r tool; IFS= read -r path; IFS= read -r cmd; } < <(LC_ALL=C awk -f "$here/fields.awk")
+{ IFS= read -r sid; IFS= read -r tool; IFS= read -r path; IFS= read -r cmd; IFS= read -r cwd; } < <(LC_ALL=C awk -f "$here/fields.awk")
 [[ $sid =~ ^[A-Za-z0-9_-]+$ ]] || exit 0
 reg="$AR_HOME/active/$sid"; [ -f "$reg" ] || exit 0
 [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] && deny "WSL bash는 지원하지 않습니다. Git Bash에서 실행하십시오."
@@ -28,11 +36,16 @@ case "$tool" in
       deny "계약서의 수정 범위를 벗어난 파일입니다: $rel"
     done
     deny "실험용 worktree 밖의 파일은 수정할 수 없습니다: ${trees[*]}";;
+  Grep) searches_hidden "${path:-.}" && deny "실행기의 기록이나 감사용 입력, 봉인 입력이 포함된 폴더는 검색할 수 없습니다. 검색할 폴더를 좁히십시오.";;
   Bash|PowerShell)
     low="${cmd//\\//}"; low="${low,,}"
     [[ $low =~ (^|[^a-z0-9_./-])claude(\.exe|\.cmd)?[\"\']?[[:space:]]+[^[:space:]] ]] && deny "claude를 다시 호출할 수 없습니다."
     for h in "${hide[@]}"; do alt="$h"; [[ $h =~ ^([a-z]):/(.*)$ ]] && alt="/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"; [[ $low == *"$h"* || $low == *"$alt"* ]] && deny "실행기의 기록과 감사용 입력, 봉인 입력의 경로가 포함된 명령입니다."; done
     [[ $low == *.kstack* || $low == *ar_home* || $low == *core.hookspath* || $low == *--no-verify* || $low == *claude_code_session_id* ]] && deny "실행기의 설정을 우회하는 명령입니다."
+    if [[ $low =~ (^|[^a-z0-9_./-])(rg|[ef]?grep|findstr|select-string|sls)(\.exe)?[[:space:]] ]]; then
+      words="${low//\$\{home\}/\~}"; words="${words//\$home/\~}"; words="${words//\$env:userprofile/\~}"; read -ra words <<< "${words//[\"\'\;|&()=,]/ }"
+      for w in "${words[@]}"; do [[ $w == [/.~]* || $w == [a-z]:* ]] && [ "$w" != / ] && searches_hidden "$w" && deny "실행기의 기록이나 감사용 입력, 봉인 입력이 포함된 폴더는 검색할 수 없습니다: $w"; done
+    fi
     rest="$low"
     while [[ $rest =~ (^|[^a-z0-9_./-])git(\.exe)?[\"\']?(([[:space:]]+-[^[:space:]]+)*)[[:space:]]+(.*)$ ]]; do
       opts="${BASH_REMATCH[3]}"; rest="${BASH_REMATCH[5]}"; sub="${rest%%[[:space:]\;\|\&\)\"\']*}"; tail="${rest#"$sub"}"

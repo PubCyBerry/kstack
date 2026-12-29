@@ -9,10 +9,10 @@ function Write-Text($p, $t) { [IO.File]::WriteAllText($p, $t, $utf8) }
 function Add-Text($p, $t) { [IO.File]::AppendAllText($p, $t, $utf8) }
 function Read-Rows($p) { if (Test-Path $p) { @((Read-Text $p) -split "`n" | Where-Object { $_ -ne '' }) } else { @() } }
 function Read-StdIn { (New-Object IO.StreamReader ([Console]::OpenStandardInput()), $utf8).ReadToEnd() }
-function Format-Path($p) { $v = ("$p" -replace '\\', '/').ToLowerInvariant() -replace '/{2,}', '/'; if ($Win -and $v -match '^/([a-z])/(.*)$') { $v = $Matches[1] + ':/' + $Matches[2] }; $v }
-function Read-Hook { # session, tool, path, text
+function Format-Path($p) { $v = ("$p" -replace '^~(?=$|[/\\])', $HOME.Replace('$', '$$') -replace '\\', '/').ToLowerInvariant() -replace '/{2,}', '/' -replace '/(\./)+', '/'; if ($Win -and $v -match '^/([a-z])(/.*)?$') { $v = $Matches[1] + ':' + $Matches[2] }; $v }
+function Read-Hook { # session, tool, path, text, cwd
   $raw = Read-StdIn; try { $j = $raw | ConvertFrom-Json -ErrorAction Stop } catch { $j = $null }
-  if (-not $j) { $id = if ($raw -match '"session_id"\s*:\s*"([^"\\]+)"') { $Matches[1] } else { '' }; return @{ sid = $id; tool = ''; path = ''; text = '' } }
-  $i = $j.tool_input; $path = if ($i.file_path) { $i.file_path } else { $i.notebook_path }; $text = if ($i.command) { $i.command } else { $j.prompt }
-  @{ sid = "$($j.session_id)"; tool = "$($j.tool_name)"; path = "$path"; text = ("$text" -replace '[\r\n\t]', ' ') }
+  if (-not $j) { $id = if ($raw -match '"session_id"\s*:\s*"([^"\\]+)"') { $Matches[1] } else { '' }; return @{ sid = $id; tool = ''; path = ''; text = ''; cwd = '' } }
+  $i = $j.tool_input; $path = if ($i.file_path) { $i.file_path } elseif ($i.notebook_path) { $i.notebook_path } else { $i.path }; $text = if ($i.command) { $i.command } else { $j.prompt }
+  @{ sid = "$($j.session_id)"; tool = "$($j.tool_name)"; path = "$path"; text = ("$text" -replace '[\r\n\t]', ' '); cwd = "$($j.cwd)" }
 }
