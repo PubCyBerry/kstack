@@ -42,7 +42,7 @@ Removing the marketplace also uninstalls the kstack plugin.
 | `plugins/kstack/.claude-plugin/plugin.json` | Plugin manifest |
 | `plugins/kstack/skills/` | Skills |
 | `plugins/kstack/agents/` | Subagents |
-| `plugins/kstack/hooks/` | Hooks. Adds the current date and time to the context on every turn |
+| `plugins/kstack/hooks/` | Hooks. Adds the current date and time to the context on every turn, and enforces the autoresearch rules in sessions that run an experiment |
 | `plugins/kstack/output-styles/` | Output styles |
 
 ## License
