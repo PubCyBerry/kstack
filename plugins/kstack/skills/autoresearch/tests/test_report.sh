@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The report checker passes a clean report and names every rule that a bad report breaks. Needs a browser.
+. "$(dirname "$0")/lib.sh"; cd "$T"; data='{"entries":[{"type":"trial","id":3}]}'; echo "$data" > d.json
+page() { # $1 = extra css, $2 = body
+  printf '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:0 0 0 220px;font:16px sans-serif;background:#fff;color:#111}nav{position:fixed;left:0;top:0;width:200px}@media(max-width:600px){body{margin:0}nav{display:none}}section{padding:20px;min-height:320px}.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}%s</style></head><body><button aria-expanded="true">목차</button><nav data-toc><a href="#a">결과</a></nav><script type="application/json" id="data">%s</script>%s</body></html>' "$1" "$data" "$2"; }
+chart='<div data-chart="단축 추이"><h3>단축 추이</h3><div data-legend>기록, 95% 신뢰구간</div><div data-plot><svg width="300" height="120" viewBox="0 0 300 120"><text x="0" y="14" font-size="13" data-axis="y">시간 (ms), 낮을수록 좋음</text><path data-error d="M20,60H280" stroke="#111" fill="none"/></svg></div></div>'
+page "" "<section id='a'><h2>결과</h2><div data-headline>파싱 시간 Before 128.0 ms After 88.1 ms, 31.2% 단축</div>$chart<div data-example='3'>입력과 결과</div></section>" > good.html
+o="$(script check-report good.html --data d.json 2>&1)"; has "clean report passes" "$o" "자동 검사 통과"
+script check-report good.html --shots caps >/dev/null 2>&1; has "captures the whole report" "$(ls caps | tr "\n" " ")" "1440-1.png 390.png dark.png"
+long="$(printf '측정 결과를 길게 이어서 설명하는 문장입니다 %.0s' $(seq 12))"
+page ".g>div>p{margin:0}.w{width:900px}.d{color:#aaa}@keyframes s{to{opacity:.9}}.sp{animation:s 1s infinite}" "<section id='b'><h2>성과</h2><div data-headline>31.2%</div><p>개선 전 128 ms</p><p>시도 26/60회</p><p>변화량 (−: 단축)</p><p>-14.8 ms 단축</p><p>속도 · 품질</p><p>세로축은 시간입니다</p><button>다시 재생</button><p>같은 문장을 두 번 적으면 반복으로 판정합니다.</p><p>같은 문장을 두 번 적으면 반복으로 판정합니다.</p><p>$long</p><p class='d'>흐린 글자</p><p style='font-size:9px'>작은 글자</p><div class='w'>넓은 상자</div><i class='sp'>x</i><video controls></video><img src='https://example.com/a.png' alt=''><div data-legend>먼 범례</div><div data-chart='없는 제목'><svg width='300' height='80'><text x='10' y='40' font-size='14'>겹친 글자</text><path d='M0,36H200' stroke='#111'/><text x='20' y='42' font-size='14'>또 겹침</text></svg></div><div class='g'><div class='c'><p>한 줄</p><h4>가</h4></div><div class='c'><p>두 줄<br>입니다</p><h4>나</h4></div></div><div data-example='99'>지어낸 사례</div><pre class='mermaid'>graph</pre></section><script>throw new Error('x')</script>" > bad.html
+o="$(script check-report bad.html --data d.json 2>&1)"; for r in C2 C3 C5 C6 G2 G3 G4 G6 G8 L1 L2 L3 L4 L5 M4 M5 M6 W3 W4 W5 W6 W7 W9; do grep -q "^$r " <<< "$o" && ok "finds $r" || bad "finds $r"; done; has "script error" "$o" "스크립트 오류"; [ $FAILS = 0 ] || echo "$o"
+sed 's/"id":3/"id":4/' d.json > e.json; has "edited data" "$(script check-report good.html --data e.json 2>&1)" "C7 all"
+sed "s/95% 신뢰구간/오차 막대/g" good.html > nociv.html; has "unlabelled error bar" "$(script check-report nociv.html --data d.json 2>&1)" "G4 all"
+rv() { script check-report --review r.md good.html 2>&1; }; echo "x" > r.md; has "review of another version refused" "$(rv)" "현재 보고서의 것이 아닙니다"
+{ git hash-object good.html; grep -E '^\| [A-Z][0-9]+ .*검수' "$SK/references/report-rules.md" | cut -d' ' -f2 | sed 's/$/: 통과/'; } > r.md; has "complete review" "$(rv)" "검수 통과"; sed -i 's/^G5: 통과/G5: 위반: 첫 화면/' r.md; has "open violation" "$(rv)" "G5: 위반"
+finish_tests

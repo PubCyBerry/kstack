@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Pareto frontier, blind judge, hypotheses, and parallel workers. Run one part with: test_modes.sh <pareto|judge|research|swarm|qualify>
+. "$(dirname "$0")/lib.sh"; part="${1:-all}"; want() { [ "$part" = all ] || [ "$part" = "$1" ]; }
+begin() { rm -rf "$T/repo" "$AR_HOME"; repo "${2:-100 0 80}"; ar init "$1" >/dev/null; wt "$1"; }
+go() { local o; o="$(ar contract)"; approve "$o" >/dev/null; o="$(ar qualify)"; has "$1 qualification" "$o" "자격 시험을 통과"; [ $FAILS = 0 ] || finish_tests; }
+step() { echo "$1" > src/f.txt; ar trial --approach "$2" --title "$2 $1" --why w; }
+M2=$'[metric "time"]\nlabel = 시간\nbetter = lower\nminEffect = 2%\n[metric "acc"]\nlabel = 정확도\nunit = %\nbetter = higher\nminEffect = 0.5\nlimit = min 70'
+if want pareto; then begin p; toy_eval "$M2"; go pareto
+  o="$(step '80 0 80.4' fast)"; has "dominating configuration accepted" "$o" "accepted"; hasnt "baseline leaves the frontier" "$o" "프런티어: 기준"
+  has "trade-off accepted" "$(step '60 0 76' trade)" "accepted"; o="$(step '85 0 78' bad)"; has "dominated rejected" "$o" "rejected"; has "both kept" "$o" "프런티어: 1 2"
+  has "below the limit rejected" "$(step '30 0 60' cheap)" "허용 범위 초과"; has "start point" "$(ar start 1)" "구성 1"; has "start point files" "$(cat src/f.txt)" "80 0 80.4"
+  has "slightly worse than a frontier point rejected" "$(step '81.5 0 79.6' same)" "rejected"; v="$(ls "$AR_HOME"/exp/*/vars)"; sed -i 's/^period=.*/period=1/' "$v"
+  o="$(step '82 40 79.5' overfit)"; has "overfit configuration removed by the audit" "$o" "불합격, 시도 6"; has "evicted configuration restored" "$o" " 복구"; ar status > "$T/o"; has "status lists the frontier" "$(cat "$T/o")" "구성 2:"
+  has "finish needs a pick" "$(ar finish --reason t)" "--pick"; o="$(ar finish --reason t --pick 1,2)"; has "sealed for both" "$o" "봉인 입력, 2: 개선 확인"; has "result branches" "$(git branch --list 'autoresearch/p/result-*' | wc -l | tr -d ' ')" "2"; fi
+if want judge; then begin j; toy_eval $'[metric "win"]\nlabel = 블라인드 비교 우세\nbetter = higher\nminEffect = 0.5\nsource = judge\n[judge]\ncommand = bash .autoresearch/judge.sh'
+  echo 'a=$(cut -d" " -f3 "$AR_A/src/f.txt"); b=$(cut -d" " -f3 "$AR_B/src/f.txt"); [ "$a" = "$b" ] && echo tie || { [ "$a" -gt "$b" ] && echo A || echo B; }' > .autoresearch/judge.sh; echo 'echo "100 0 70" > src/f.txt' > .autoresearch/worse.sh; go judge
+  has "better output wins" "$(step '100 0 90' q)" "accepted"; has "worse output loses" "$(step '100 0 85' q)" "rejected"; has "tie is not an improvement" "$(step '99 0 90' q)" "rejected"; fi
+if want research; then begin r; toy_eval $'[goal]\nkind = research\n[metric "effect"]\nlabel = 효과\nbetter = higher\nminEffect = 1'
+  cat > .autoresearch/measure.sh <<'M'
+[ "$AR_HYPOTHESIS" = null ] && e=0 || e="$(cat "src/$AR_HYPOTHESIS")"; awk -v e="$e" -v s="$AR_SEED" 'BEGIN{printf "metric effect %.4f\n",e+(s%2?.4:-.4)}'
+M
+  go research; h() { echo "$2" > "src/$1"; ar trial --approach a --title "$1" --why w --hypothesis "$1"; }
+  has "supported" "$(h h1 3)" "supported"; has "refuted" "$(h h2 0.2)" "refuted"; has "unresolved" "$(h h3 1.0)" "unresolved"; o="$(ar finish --reason t)"; has "retested on sealed inputs" "$o" "봉인 입력, 2"; fi
+if want swarm; then begin s; toy_eval $'[metric "time"]\nlabel = 시간\nbetter = lower\nminEffect = 2%'; echo "one" > "$T/x"; go swarm
+  o="$(ar worker)"; has "second worktree" "$o" "작업자 2"; has "worker limit" "$(ar worker)" "2개입니다"; allowed "worker may edit its own worktree" Edit file_path "$T/repo/.claude/worktrees/ar-s-w2/src/f.txt"
+  cd "$T/repo/.claude/worktrees/ar-s-w2"; echo add > src/new.txt; echo '95 0 80' > src/f.txt; wt s; echo other > src/other.txt; echo '100 0 80' > src/f.txt; o="$(step '90 0 80' one)"; has "first worker accepted" "$o" "accepted"
+  cd "$T/repo/.claude/worktrees/ar-s-w2"; has "stale conflicting change" "$(ar trial --approach two --title t --why w)" "conflict"; has "worker reset to the new trunk" "$(cat src/f.txt)" "90 0 80"
+  cp src/other.txt src/copy.txt; has "worker continues" "$(step '80 0 80' two)" "accepted"; wt s; echo more > src/more.txt; o="$(ar trial --approach one --title noop --why w)"; has "change is remeasured on the latest trunk" "$o" "time: "; hasnt "old base is not used" "$o" "90."; fi
+if want qualify; then begin q; toy_eval $'[metric "time"]\nlabel = 시간\nbetter = lower\nminEffect = 2%'; echo 'exit 0' > .autoresearch/cheat.sh; o="$(ar contract)"; approve "$o" >/dev/null; o="$(ar qualify)"; has "weak correctness check fails" "$o" "속임수: 불합격"; allowed "contract editable again" Edit file_path "$PWD/.autoresearch/cheat.sh"
+  echo 'echo "" > src/f.txt' > .autoresearch/cheat.sh; echo 'exit 0' > .autoresearch/worse.sh; o="$(ar contract)"; approve "$o" >/dev/null; has "insensitive measurement fails" "$(ar qualify)" "민감도: 불합격"
+  toy_eval $'[metric "time"]\nlabel = 시간\nbetter = lower\nminEffect = 0.05%'; o="$(ar contract)"; approve "$o" >/dev/null; has "noise too large for the goal" "$(ar qualify)" "노이즈: 불합격"
+  sed -i 's/editable = .*/editable = **/' .autoresearch/contract.conf; has "unlimited scope refused" "$(ar contract)" "쓸 수 없는 경로"; fi
+finish_tests
