@@ -16,7 +16,9 @@ $ST = @{}; $C = @{}; $script:Keys = @(); $script:Held = @(); $script:Hyp = ''; $
 function G { $r = & git -c "core.hooksPath=$State/none" "--git-dir=$common" @args 2>$null; $script:rc = $LASTEXITCODE; $r }
 function W { $d = $args[0]; $a = @($args | Select-Object -Skip 1); $r = & git -c "core.hooksPath=$State/none" -C $d @a 2>$null; $script:rc = $LASTEXITCODE; $r }
 function Rev($r) { "$(G rev-parse -q --verify $r)" }
-function Save { for ($i = 0; $i -lt $args.Count; $i += 2) { $ST[$args[$i]] = "$($args[$i + 1])" }; Write-Text "$State/vars.tmp" (($ST.Keys | ForEach-Object { "$_=$($ST[$_])`n" }) -join ''); Move-Item -Force "$State/vars.tmp" "$State/vars" }
+# Workers share vars, so Save rewrites only the given keys on top of what is on disk, never a stale copy of the rest.
+function Read-Vars { foreach ($l in Read-Rows "$State/vars") { $k, $v = $l -split '=', 2; $ST[$k] = $v } }
+function Save { Lock "$State/lock.vars"; Read-Vars; for ($i = 0; $i -lt $args.Count; $i += 2) { $ST[$args[$i]] = "$($args[$i + 1])" }; Write-Text "$State/vars.tmp" (($ST.Keys | ForEach-Object { "$_=$($ST[$_])`n" }) -join ''); Move-Item -Force "$State/vars.tmp" "$State/vars"; Unlock "$State/lock.vars" }
 function Load {
   $script:WT = & git rev-parse --show-toplevel 2>$null; if ($LASTEXITCODE) { Die 'git 저장소가 아닙니다.' }
   $script:State = & git config --get autoresearch.state 2>$null; if ($LASTEXITCODE) { Die '실험용 worktree가 아닙니다. ar.sh init이 만든 worktree에서 실행하십시오.' }
@@ -35,7 +37,7 @@ function LineHash($l) { $t = "$State/hash.tmp.$PID"; Write-Text $t "$l`n"; $h = 
 function Ledger($f, $body) { $rows = @(Read-Rows "$State/$f"); $h = if ($rows.Count) { LineHash $rows[-1] } else { '0' }; Add-Text "$State/$f" "{`"prev`":`"$h`",`"time`":`"$(Stamp)`",$body}`n" }
 function Test-Ledger { foreach ($f in 'ledger', 'audits') { $h = '0'; foreach ($l in Read-Rows "$State/$f.jsonl") { if (-not $l.StartsWith("{`"prev`":`"$h`"")) { Die "$f 기록이 변조되었습니다." }; $h = LineHash $l } } }
 function Approved { if (-not (Test-Path "$State/approval")) { Die '승인되지 않은 계약서입니다. ar.sh contract로 내용을 설명하고 사용자의 승인을 받으십시오.' }; if (@(Read-Rows "$State/approval")[0] -ne "hash=$($ST.hash)") { Die '승인 후 계약서가 바뀌었습니다. 다시 승인받으십시오.' }; Read-Contract "$State/contract.conf" }
-function Pulse { if (-not (Test-Path "$State/pulse")) { Die 'guard hook의 확인값이 없습니다. kstack 플러그인의 hook이 켜진 세션에서 ar.sh를 한 번에 하나씩 직접 실행하십시오.' }; Remove-Item "$State/pulse" }
+function Pulse { foreach ($f in Get-ChildItem -File "$State/pulse" -ErrorAction SilentlyContinue) { if ($f.LastWriteTime -lt (Get-Date).AddHours(-1)) { Remove-Item $f.FullName -ErrorAction SilentlyContinue; continue }; try { [IO.File]::Move($f.FullName, "$State/pulse.$PID"); Remove-Item "$State/pulse.$PID"; return } catch { } }; Die 'guard hook의 확인값이 없습니다. kstack 플러그인의 hook이 켜진 세션에서 명령 하나에 ar.sh를 한 번씩만 직접 실행하십시오.' }
 function Lock($p) { for ($i = 0; $i -lt 3600; $i++) { try { [void](New-Item -ItemType Directory $p -ErrorAction Stop); Write-Text "$p/pid" "$PID"; $script:Held += $p; return } catch { $o = try { Read-Text "$p/pid" } catch { '' }; if ($o -and -not (Get-Process -Id ([int]$o) -ErrorAction SilentlyContinue)) { Remove-Item -Recurse -Force $p -ErrorAction SilentlyContinue }; Start-Sleep 1 } }; Die "다른 측정이 끝나지 않았습니다: $p" }
 function Unlock($p) { Remove-Item -Recurse -Force $p -ErrorAction SilentlyContinue; $script:Held = @($script:Held | Where-Object { $_ -ne $p }) }
 function Remove-Locks { foreach ($p in @($script:Held)) { Unlock $p } }
@@ -172,7 +174,7 @@ function Cmd-Trial {
   $c0 = Commit "$(W $WT write-tree)" $parent "autoresearch($Name): $($o.title)`n`n$($o.why)`n`nApproach: $($o.approach)`n$(if ($o.source) { "Source: $($o.source)`n" })"; if (-not $c0) { Die 'commit에 실패했습니다.' }
   Lock "$State/lock.id"; Load; Gate $o.approach; $script:Id = [int]$ST.trials + 1; Save trials $Id; Unlock "$State/lock.id"; G update-ref "$Refs/trials/$($Id.ToString('0000'))" $c0
   $par = (Opt 'measure.parallel' 'false') -eq 'true'; if (-not $par) { Lock "$ArHome/lock"; Load; Calm }; $tr = if ($Kind -eq 'pareto') { $ST.base } else { Rev $Trunk }; $script:Now1 = @(); $clash = @{ v = 'conflict'; why = '최신 trunk와 충돌'; drop = @() }
-  $cand = if ($Kind -eq 'pareto') { $c0 } else { Rebase-On $c0 $tr }; $r = if ($cand) { Try-Commit $cand $tr } else { $clash }; $measured = $cand; Lock "$State/lock.commit"; Load
+  $cand = if ($Kind -eq 'pareto') { $c0 } else { Rebase-On $c0 $tr }; $r = if ($cand) { Try-Commit $cand $tr } else { $clash }; $measured = $cand; Lock "$State/lock.commit"; Load; if ($ST.phase -ne 'run') { Die "측정하는 동안 실험이 종료되어 시도 $($Id)의 결과를 반영하지 않았습니다." }
   if ($par -and $Kind -ne 'pareto' -and $tr -ne (Rev $Trunk) -and $r.v -in 'accepted', 'supported', 'refuted', 'unresolved') { $tr = Rev $Trunk; $cand = Rebase-On $c0 $tr; if (-not $cand) { $r = $clash } elseif ($Kind -ne 'research') { $r = Try-Commit $cand $tr } }; if ($par -and $Kind -eq 'pareto' -and $r.v -eq 'accepted') { $r = Verdict $script:Now1 }
   $s = $script:Now1; $m = [int]$ST.miss; $next = $parent
   if ($r.v -eq 'accepted') { $m = 0; $next = $cand; if ($Kind -eq 'pareto') { Write-Vec "$State/front/$Id" $s; Write-Vec "$State/acc/$Id" $s; Write-Text "$State/acc/$Id.commit" $cand; foreach ($f in $r.drop) { Remove-Item "$State/front/$f"; G update-ref -d "$Refs/frontier/$f" }; G update-ref "$Refs/frontier/$Id" $cand } else { G update-ref $Trunk $cand $tr }; Save since ([int]$ST.since + 1) }
@@ -211,7 +213,7 @@ function Export-Branch($c1, $branch) { $p = $ST.origin; $ix = "$State/index.tmp"
 function Cmd-Finish {
   Load; Pulse; Approved; $o = Options ('reason', 'pick') $args; $reason = $o.reason; $pick = @("$($o.pick)" -split ',' | Where-Object { $_ }); if ($ST.phase -ne 'run') { Die '봉인 입력은 한 번만 측정할 수 있습니다.' }; Test-Ledger; if (W $WT status --porcelain) { Die '측정하지 않은 변경이 있습니다. ar.sh trial로 측정하거나 되돌리십시오.' }
   if (-not $reason) { if ([int]$ST.miss -ge 30) { $reason = '채택 없이 30회 경과' } elseif ([int]$ST.trials -ge [int]$C['budget.trials']) { $reason = '시도 예산 소진' } elseif (Spent) { $reason = '시간 예산 소진' } else { Die '예산이 남아 있습니다. 종료하려면 --reason으로 사유를 기록하십시오.' } }
-  $script:Id = [int]$ST.trials; Lock "$ArHome/lock"; Calm; $seed = [int64]([int64]$ST.seed % 1000000 * 1000 + 900000); $n = [Math]::Max(5, [int]$ST.n * 2); $out = @()
+  Lock "$ArHome/lock"; Lock "$State/lock.commit"; Load; if ($ST.phase -ne 'run') { Die '봉인 입력은 한 번만 측정할 수 있습니다.' }; Calm; $script:Id = [int]$ST.trials; $seed = [int64]([int64]$ST.seed % 1000000 * 1000 + 900000); $n = [Math]::Max(5, [int]$ST.n * 2); $out = @()
   if ($Kind -eq 'single') {
     if ([int]$ST.since) { Audit }; $list = @(G rev-list "$($ST.base)..$Trunk"); if ($list.Count -gt 1) { foreach ($c1 in $list) {
         $t = Rev $Trunk; $title = "$(G log -1 --format=%s $c1)"; $tree = @(G merge-tree --write-tree "--merge-base=$c1" $t "$c1^")[0]; if ($rc) { continue }; $r = Commit $tree $t "autoresearch($Name): 효과가 없는 변경 제거`n`n$title`n"; $a = Place base $r; if (-not $a -or -not (Correct $a)) { continue }; $b = Place cand $t; $raw = "$State/raw/ablate-$($c1.Substring(0, 8))"; if (-not (Pairs ([int]$ST.n) dev 1000 $a $b $raw)) { continue }; $s = @(Stats $raw); $kept = (Verdict $s).v -eq 'accepted'; if (-not $kept) { G update-ref $Trunk $r }

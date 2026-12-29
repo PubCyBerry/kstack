@@ -15,12 +15,14 @@ W() { git -c core.hooksPath="$STATE/none" -C "$1" "${@:2}"; }
 
 # State: $STATE/vars holds key=value lines. The contract is read with git config.
 declare -A ST C; KEYS=()
-save() { local k; while [ $# -gt 0 ]; do ST[$1]="$2"; shift 2; done; for k in "${!ST[@]}"; do printf '%s=%s\n' "$k" "${ST[$k]}"; done > "$STATE/vars.tmp" && mv -f "$STATE/vars.tmp" "$STATE/vars"; }
+# Workers share vars, so save rewrites only the given keys on top of what is on disk, never a stale copy of the rest.
+read_vars() { local k v; [ -f "$STATE/vars" ] || return 0; while IFS='=' read -r k v; do ST[$k]="$v"; done < "$STATE/vars"; }
+save() { local k; lock "$STATE/lock.vars"; read_vars; while [ $# -gt 0 ]; do ST[$1]="$2"; shift 2; done; for k in "${!ST[@]}"; do printf '%s=%s\n' "$k" "${ST[$k]}"; done > "$STATE/vars.tmp" && mv -f "$STATE/vars.tmp" "$STATE/vars" || die "실험 상태를 저장하지 못했습니다."; unlock "$STATE/lock.vars"; }
 load() {
   WT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "git 저장소가 아닙니다."
   STATE="$(git config --get autoresearch.state)" || die "실험용 worktree가 아닙니다. ar.sh init이 만든 worktree에서 실행하십시오."
-  [ -f "$STATE/vars" ] || die "실험 기록을 찾을 수 없습니다: $STATE"
-  WK="$(git config --get autoresearch.worker)"; local k v; while IFS='=' read -r k v; do ST[$k]="$v"; done < "$STATE/vars"
+  [ -d "$STATE" ] || die "실험 기록을 찾을 수 없습니다: $STATE"
+  WK="$(git config --get autoresearch.worker)"; lock "$STATE/lock.vars"; read_vars; unlock "$STATE/lock.vars"
   common="${ST[common]}"; NAME="${ST[name]}"; TRUNK="refs/heads/autoresearch/$NAME/trunk"; REFS="refs/autoresearch/$NAME"
 }
 contract() { # reads the contract file $1 into C and KEYS
@@ -43,8 +45,9 @@ approved() {
   local h; IFS='=' read -r _ h < "$STATE/approval"; [ "$h" = "${ST[hash]:-}" ] || die "승인 후 계약서가 바뀌었습니다. 다시 승인받으십시오."
   contract "$STATE/contract.conf"
 }
-# The guard leaves a one-time pulse just before each ar.sh call, so a call that no hook saw is refused.
-pulse() { [ -f "$STATE/pulse" ] || die "guard hook의 확인값이 없습니다. kstack 플러그인의 hook이 켜진 세션에서 ar.sh를 한 번에 하나씩 직접 실행하십시오."; rm -f "$STATE/pulse"; }
+# The guard leaves a one-time file in pulse/ just before each ar.sh call, so a call that no hook saw is refused.
+# Each call claims one file by renaming it; workers running at the same time do not take each other's.
+pulse() { local f; find "$STATE/pulse" -type f -mmin +60 -delete 2>/dev/null; for f in "$STATE"/pulse/*; do mv "$f" "$STATE/pulse.$$" 2>/dev/null && { rm -f "$STATE/pulse.$$"; return; }; done; die "guard hook의 확인값이 없습니다. kstack 플러그인의 hook이 켜진 세션에서 명령 하나에 ar.sh를 한 번씩만 직접 실행하십시오."; }
 lock() { local i; for i in $(seq 1 "${2:-3600}"); do mkdir "$1" 2>/dev/null && { echo $$ > "$1/pid"; LOCKS+=("$1"); return; }; local p; p="$(cat "$1/pid" 2>/dev/null)"; [ -n "$p" ] && ! kill -0 "$p" 2>/dev/null && rm -rf "$1"; sleep 1; done; die "다른 측정이 끝나지 않았습니다: $1"; }
 unlock() { rm -rf "$1"; }
 LOCKS=(); trap 'for l in "${LOCKS[@]}"; do [ "$(cat "$l/pid" 2>/dev/null)" = $$ ] && rm -rf "$l"; done' EXIT
@@ -197,7 +200,7 @@ cmd_trial() {
   tr="$(G rev-parse "$TRUNK")"; [ "$KIND" = pareto ] && tr="${ST[base]}"; VERDICT=; REASON=; DROPS=; RAW=
   if [ "$KIND" = pareto ]; then cand="$c0"; else cand="$(rebase_on "$c0" "$tr")" || { VERDICT=conflict; REASON="최신 trunk와 충돌"; }; fi
   [ -n "$VERDICT" ] || try "$cand" "$tr"; local measured="$cand"
-  lock "$STATE/lock.commit"; load
+  lock "$STATE/lock.commit"; load; [ "${ST[phase]}" = run ] || die "측정하는 동안 실험이 종료되어 시도 $ID의 결과를 반영하지 않았습니다."
   if [ "$par" = true ] && [ "$KIND" != pareto ] && [ "$tr" != "$(G rev-parse "$TRUNK")" ] && [[ $VERDICT =~ ^(accepted|supported|refuted|unresolved)$ ]]; then tr="$(G rev-parse "$TRUNK")"; cand="$(rebase_on "$c0" "$tr")" && { [ "$KIND" = research ] || try "$cand" "$tr"; } || { VERDICT=conflict; REASON="최신 trunk와 충돌"; }; fi
   if [ "$par" = true ] && [ "$KIND" = pareto ] && [ "$VERDICT" = accepted ]; then local r; r="$(stats pareto "$RAW" "$STATE"/front/*)"; DROPS="$(sed -n 's/^drop //p' <<< "$r")"; [[ $r == accept* ]] || { VERDICT=rejected; REASON="${r#* }"; }; fi
   local next="$parent" m=${ST[miss]}
@@ -256,7 +259,7 @@ cmd_finish() {
   load; pulse; approved; local reason= pick= c a b r t kept seed raw id out=; while [ $# -gt 0 ]; do case "$1" in --reason) reason="$2";; --pick) pick="$2";; *) die "알 수 없는 옵션: $1";; esac; shift 2; done
   [ "${ST[phase]}" = run ] || die "봉인 입력은 한 번만 측정할 수 있습니다."; verify_ledger; [ -z "$(W "$WT" status --porcelain)" ] || die "측정하지 않은 변경이 있습니다. ar.sh trial로 측정하거나 되돌리십시오."
   if [ -z "$reason" ]; then if [ "${ST[miss]}" -ge 30 ]; then reason="채택 없이 30회 경과"; elif [ "${ST[trials]}" -ge "${C[budget.trials]}" ]; then reason="시도 예산 소진"; elif awk -v s=$(($(now) - ST[start])) -v h="${C[budget.hours]}" 'BEGIN{exit !(s>=h*3600)}'; then reason="시간 예산 소진"; else die "예산이 남아 있습니다. 종료하려면 --reason으로 사유를 기록하십시오."; fi; fi
-  ID=${ST[trials]}; lock "$AR_HOME/lock"; calm; seed=$((ST[seed] % 1000000 * 1000 + 900000)); local n=$((ST[n] * 2 < 5 ? 5 : ST[n] * 2)); a=
+  lock "$AR_HOME/lock"; lock "$STATE/lock.commit"; load; [ "${ST[phase]}" = run ] || die "봉인 입력은 한 번만 측정할 수 있습니다."; calm; ID=${ST[trials]}; seed=$((ST[seed] % 1000000 * 1000 + 900000)); local n=$((ST[n] * 2 < 5 ? 5 : ST[n] * 2)); a=
   if [ "$KIND" = single ]; then
     [ "${ST[since]}" -gt 0 ] && audit
     if [ "$(G rev-list --count "${ST[base]}..$TRUNK")" -gt 1 ]; then for c in $(G rev-list "${ST[base]}..$TRUNK"); do t="$(G rev-parse "$TRUNK")"; r="$(G merge-tree --write-tree --merge-base="$c" "$t" "$c^" 2>/dev/null)" || continue

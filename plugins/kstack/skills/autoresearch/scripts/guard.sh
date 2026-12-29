@@ -58,6 +58,6 @@ case "$tool" in
         *) deny "실험 중에는 'git $sub'을 직접 실행할 수 없습니다. commit과 병합은 실행기가 수행합니다.";;
       esac
     done
-    [[ $low =~ ar\.(sh|ps1) ]] && printf '%s\n' "$sid" > "$state/pulse";;
+    [[ $low =~ ar\.(sh|ps1) ]] && { [ -d "$state/pulse" ] || mkdir -p "$state/pulse"; printf '%s\n' "$sid" > "$state/pulse/$$-$RANDOM$RANDOM"; };;
 esac
 exit 0

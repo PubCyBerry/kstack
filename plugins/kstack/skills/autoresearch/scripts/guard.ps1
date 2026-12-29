@@ -44,6 +44,6 @@ if ($h.tool -in 'Bash', 'PowerShell') {
       default { Deny "실험 중에는 'git $sub'을 직접 실행할 수 없습니다. commit과 병합은 실행기가 수행합니다." }
     }
   }
-  if ($low -match 'ar\.(sh|ps1)') { Write-Text "$state/pulse" "$($h.sid)`n" }
+  if ($low -match 'ar\.(sh|ps1)') { [void][IO.Directory]::CreateDirectory("$state/pulse"); Write-Text "$state/pulse/$([guid]::NewGuid())" "$($h.sid)`n" }
 }
 exit 0

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pareto frontier, blind judge, hypotheses, and parallel workers. Run one part with: test_modes.sh <pareto|judge|research|swarm|qualify>
+# Pareto frontier, blind judge, hypotheses, and parallel workers. Run one part with: test_modes.sh <pareto|judge|research|swarm|race|qualify>
 . "$(dirname "$0")/lib.sh"; part="${1:-all}"; want() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 begin() { rm -rf "$T/repo" "$AR_HOME"; repo "${2:-100 0 80}"; ar init "$1" >/dev/null; wt "$1"; }
 go() { local o; o="$(ar contract)"; approve "$o" >/dev/null; o="$(ar qualify)"; has "$1 qualification" "$o" "자격 시험을 통과"; [ $FAILS = 0 ] || finish_tests; }
@@ -29,6 +29,15 @@ M
   cd "$T/repo/.claude/worktrees/ar-rc-w2"; echo x > src/note; ar trial --approach b --title t2 --why w --hypothesis slow > "$T/slow.out" & while [ ! -e "$SLOW" ]; do sleep .2; done
   wt rc; echo 0 > src/shared; has "later trial changes the shared code" "$(ar trial --approach a --title t3 --why w --hypothesis h3)" "refuted"; touch "$SLOW.go"; wait; has "measured before the change" "$(cat "$T/slow.out")" "supported"
   wt rc; o="$(ar finish --reason t)"; for i in 1:3 2:3 3:0; do has "trial ${i%:*} rechecked at its own commit" "$(grep -A1 "봉인 입력, ${i%:*}:" <<< "$o")" "효과 ${i#*:},"; done; fi
+if want race; then begin c; toy_eval $'[metric "time"]\nlabel = 시간\nbetter = lower\nminEffect = 2%'; sed -i 's/^command = bash .*/&\nparallel = true/' .autoresearch/contract.conf
+  sed -i '1i [ ! -e "$SLOW.$AR_SPLIT" ] || { touch "$SLOW"; while [ ! -e "$SLOW.go" ]; do sleep .2; done; }' .autoresearch/measure.sh; export SLOW="$T/slow"; go race; ar worker >/dev/null; w2="$T/repo/.claude/worktrees/ar-c-w2"
+  until_file() { local i; for i in $(seq 300); do [ -e "$1" ] && return; sleep .2; done; bad "timeout: $1"; finish_tests; }; vars="$(ls "$AR_HOME"/exp/*/vars)"; val() { grep "^$1=" "$vars" | cut -d= -f2; }
+  sed -i 's/^period=.*/period=1/' "$vars"; touch "$SLOW.audit"; step '90 0 80' one > "$T/a" & until_file "$SLOW"; cd "$w2"; echo '80 0 80' > src/f.txt; ar trial --approach two --title t --why w > "$T/b" & i=0; while [ "$(val trials)" != 2 ] && [ $((i += 1)) -lt 300 ]; do sleep .2; done; touch "$SLOW.go"; wait
+  has "trial count survives another worker's audit" "$(val trials)" 2; rm -f "$SLOW"*; wt c; has "next trial gets a new number" "$(step '70 0 80' three)" "시도 3"; hasnt "no duplicate trial numbers" "$(grep -o '"type":"trial","id":[0-9]*' "${vars%vars}ledger.jsonl" | sort | uniq -d)" trial
+  echo '60 0 80' > src/f.txt; echo a > "$w2/src/w2.txt"; hook Bash command "bash ar.sh trial"; hook Bash command "bash ar.sh trial"; o="$(script ar trial --approach one --title t --why w 2>&1)"; cd "$w2"; o2="$(script ar trial --approach two --title t --why w 2>&1)"; has "two hook confirmations, first call" "$o" "시도 4"; has "two hook confirmations, second call" "$o2" "시도 5"
+  echo b > src/w2.txt; has "third call without a hook refused" "$(script ar trial --approach two --title t --why w 2>&1)" "확인값이 없습니다"
+  touch "$SLOW.dev"; ar trial --approach two --title t --why w > "$T/b" & until_file "$SLOW"; rm "$SLOW.dev"; wt c; t="$(git rev-parse autoresearch/c/trunk)"; o="$(ar finish --reason t)"; has "finish during a trial" "$o" "봉인 입력, trunk"; t="$(git rev-parse autoresearch/c/trunk)"; touch "$SLOW.go"; wait
+  has "late result refused" "$(cat "$T/b")" "실험이 종료되어"; has "trunk unchanged after finish" "$(git rev-parse autoresearch/c/trunk)" "$t"; has "phase stays done" "$(val phase)" "done"; fi
 if want swarm; then begin s; toy_eval $'[metric "time"]\nlabel = 시간\nbetter = lower\nminEffect = 2%'; echo "one" > "$T/x"; go swarm
   o="$(ar worker)"; has "second worktree" "$o" "작업자 2"; has "worker limit" "$(ar worker)" "2개입니다"; allowed "worker may edit its own worktree" Edit file_path "$T/repo/.claude/worktrees/ar-s-w2/src/f.txt"
   cd "$T/repo/.claude/worktrees/ar-s-w2"; echo add > src/new.txt; echo '95 0 80' > src/f.txt; wt s; echo other > src/other.txt; echo '100 0 80' > src/f.txt; o="$(step '90 0 80' one)"; has "first worker accepted" "$o" "accepted"
