@@ -15,6 +15,7 @@ searches_hidden() { # true if $1 is a hidden path, or a folder above or below on
   local h; [[ $1 =~ ^([/\\~]|[A-Za-z]:) ]] || [ -n "$cwd" ] || return 0; resolve "$1"
   for h in "${hide[@]}"; do [[ $P == "$h" || $P == "$h"/* || $h == "${P%/}"/* ]] && return 0; done; return 1
 }
+main_deny() { [[ $at != *\$* ]] || deny "이동한 폴더를 확인할 수 없어 거부했습니다. cd에 실험용 worktree의 절대 경로를 사용하십시오."; deny "기본 작업 폴더의 파일은 수정할 수 없습니다: $1"; }
 in_main() { # true if $1, relative to the folder $at that the command runs in, is in the main checkout and not in an experiment worktree
   local t cwd="$at"; [[ -n $repo && $1 != [\$\&]* && $1 != nul ]] || return 1; [[ -n $cwd || $1 =~ ^(/|~|[a-z]:) ]] || return 1; resolve "$1"; [[ $P == "$repo" || $P == "$repo"/* ]] || return 1
   for t in "${trees[@]}"; do [[ $P == "$t" || $P == "$t"/* ]] && return 1; done; return 0
@@ -45,7 +46,7 @@ case "$tool" in
     deny "실험용 worktree 밖의 파일은 수정할 수 없습니다: ${trees[*]}";;
   Grep) searches_hidden "${path:-.}" && deny "실행기의 기록이나 감사용 입력, 봉인 입력이 포함된 폴더는 검색할 수 없습니다. 검색할 폴더를 좁히십시오.";;
   CronCreate|ScheduleWakeup|Bash|PowerShell|Monitor)
-    low="${cmd//\\//}"; low="${low,,}"
+    [ "$tool" = PowerShell ] && low="${cmd//\`\"/ }" || low="${cmd//\\\"/ }"; low="${low//\\//}"; low="${low,,}"
     [[ $low =~ (승인|approve)[[:space:]]+[0-9a-f]{6}([^0-9a-f]|$) || $low =~ autoresearch[[:space:]]+해제 || $low =~ approve\.(sh|ps1) ]] && deny "승인은 사용자가 직접 입력한 문구로만 기록됩니다."
     [[ $tool == CronCreate || $tool == ScheduleWakeup ]] && exit 0
     for h in "${hide[@]}"; do alt="$h"; [[ $h =~ ^([a-z]):/(.*)$ ]] && alt="/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"; [[ $low == *"$h"* || $low == *"$alt"* ]] && deny "실행기의 기록과 감사용 입력, 봉인 입력의 경로가 포함된 명령입니다."; done
@@ -65,6 +66,10 @@ case "$tool" in
       m="${BASH_REMATCH[1]}"; q="${BASH_REMATCH[7]}"; tail="${BASH_REMATCH[8]}"; out+="${rest%"${BASH_REMATCH[0]}"}$m"; rest="$tail"
       if [[ $m == *--files* || $m == *--regexp=* || ( -n $piped && ( $m == echo* || $m == printf* ) ) ]]; then out+="$q"; elif [[ $q == \"* && ( $q == *'$('* || $q == *'`'* ) ]]; then out+=" ${q:1:${#q}-2} "; else out+=" text "; fi
     done; scan="$out$rest"
+    # Simple assignments, such as w=/path; cd "$w", are filled in.
+    rest="$scan"
+    while [[ $rest =~ (^|[\;\|\&])[[:space:]]*(export[[:space:]]+)?\$?([a-z_][a-z0-9_]*)[[:space:]]?=[[:space:]]?(\"[^\"]*\"|\'[^\']*\'|[^[:space:]\;\|\&\"\']+)(.*)$ ]]; do k="${BASH_REMATCH[3]}"; v="${BASH_REMATCH[4]//[\"\']/}"; rest="${BASH_REMATCH[5]}"; [[ $v != *[\$\`]* ]] || continue
+      while [[ $scan =~ ^(.*)\$(\{$k\}|$k)(([^a-z0-9_].*)?)$ ]]; do pre="${BASH_REMATCH[1]}"; tail="${BASH_REMATCH[3]}"; scan="$pre$v$tail"; done; done
     c="$scan"; while [[ $c =~ (--[a-z-]+[[:space:]=]+|(rg|[ef]?grep)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)[\"\']?claude ]]; do c="${c%%"${BASH_REMATCH[0]}"*} ${c#*"${BASH_REMATCH[0]}"}"; done
     [[ $c =~ (^|[^a-z0-9_./-])claude(\.exe|\.cmd)?[\"\']?[[:space:]]+[^[:space:]\;\|\&\)] || $c =~ (^|[\;\|\&\(])[[:space:]]*claude(\.exe|\.cmd)?[[:space:]]*($|[\;\|\&\)]) ]] && deny "claude를 다시 호출할 수 없습니다."
     # gh changes the remote repository, so only its read commands are allowed.
@@ -84,19 +89,26 @@ case "$tool" in
     for part in "${parts[@]}"; do
       [[ $part =~ (^|[^a-z0-9_./-])(rg|[ef]?grep|findstr|select-string|sls|cd|pushd|set-location|find)(\.exe)?[[:space:]] ]] && walks=1 || walks=
       [[ $part =~ (^|[^a-z0-9_./-])(rm|mv|cp|touch|tee|truncate|rsync|ln|dd|patch|(sed|perl)([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[a-z]*i|--in-place)|(set|add|clear)-content|out-file|(remove|move|copy|new)-item)[^a-z] ]] && { writes="${BASH_REMATCH[2]}"; args="${part#*"$writes"}"; } || writes=
-      to="$part"; while [[ $to =~ \>+[[:space:]]*[\"\']?([^\>[:space:]\"\'\)]+)(.*)$ ]]; do to="${BASH_REMATCH[2]}"; w="${BASH_REMATCH[1]}"; in_main "$w" && deny "기본 작업 폴더의 파일은 수정할 수 없습니다: $w"; done
+      to="$part"; while [[ $to =~ \>+[[:space:]]*[\"\']?([^\>[:space:]\"\'\)]+)(.*)$ ]]; do to="${BASH_REMATCH[2]}"; w="${BASH_REMATCH[1]}"; in_main "$w" && main_deny "$w"; done
+      into=; [[ $part =~ (^|[^a-z0-9_./-])(curl|wget|iwr|invoke-webrequest)(\.exe)?[[:space:]] ]] && into='(-[a-z]*o|--output|--output-document|-outfile)'
+      [[ $part =~ (^|[^a-z0-9_./-])tar[[:space:]]+(-?[a-z]*x|--extract|.*[[:space:]](-[a-z]*x|--extract)) ]] && into='(-c|--directory)'; [[ $part =~ (^|[^a-z0-9_./-])unzip[[:space:]] ]] && into='(-d)'
+      [[ $part =~ (^|[^a-z0-9_./-])(cp|copy-item|expand-archive|mv|move-item|install|ln)[[:space:]] ]] && into='(-destination|-destinationpath|-t|--target-directory)'
+      to="$part"; while [ -n "$into" ] && [[ $to =~ [[:space:]]${into}[[:space:]=]+[\"\']?([^[:space:]\"\']+)(.*)$ ]]; do w="${BASH_REMATCH[2]}"; to="${BASH_REMATCH[3]}"; [[ $w == -* ]] || ! in_main "$w" || main_deny "$w"; done
       read -ra words <<< "${part//[\"\'()=,\`<>]/ }"
       for w in "${words[@]}"; do
-        if [[ $w =~ ^([a-z]:/|/[^/]{2,}|~(/|$)) ]] || { [ -n "$walks" ] && [ "$w" != / ] && [[ $w == [/.~]* || $w == [a-z]: ]]; }; then searches_hidden "$w" && deny "실행기의 기록이나 감사용 입력, 봉인 입력이 포함된 폴더에는 접근할 수 없습니다: $w"; fi
+        if [[ $w =~ ^([a-z]:/|/[^/]{2,}|~(/|$)) ]] || { [ -n "$walks" ] && [[ $w == [/.~]* || $w == [a-z]: ]]; }; then h="$cwd"; cwd="$at"; searches_hidden "$w" && deny "실행기의 기록이나 감사용 입력, 봉인 입력이 포함된 폴더에는 접근할 수 없습니다: $w"; cwd="$h"; fi
       done
+      [[ $part =~ ^[[:space:]\(]*install[[:space:]]+(.*)$ ]] && { writes=install; args="${BASH_REMATCH[1]}"; }
       if [ -n "$writes" ]; then while [[ $args =~ [0-9]*\>+[[:space:]]*[^[:space:]]+ ]]; do args="${args/"${BASH_REMATCH[0]}"/ }"; done; read -ra words <<< "${args//[\"\'()=,\`]/ }"
-        for w in "${words[@]}"; do [[ $w != -* ]] && { [[ ! $writes =~ ^(cp|copy-item|rsync|ln)$ ]] || [ "$w" = "${words[${#words[@]}-1]}" ]; } && in_main "$w" && deny "기본 작업 폴더의 파일은 수정할 수 없습니다: $w"; done; fi
+        last=; for w in "${words[@]}"; do [[ $w == -* ]] || last="$w"; done
+        for w in "${words[@]}"; do [[ $w != -* ]] && { [[ ! $writes =~ ^(cp|copy-item|rsync|ln|install)$ ]] || [ "$w" = "$last" ]; } && in_main "$w" && main_deny "$w"; done; fi
       [[ $part =~ ^[[:space:]\(]*(cd|pushd|set-location)[[:space:]]+(.+)$ ]] && { v="${BASH_REMATCH[2]//[\"\')]/}"; v="${v%"${v##*[! ]}"}"; h="$cwd"; cwd="$at"; resolve "$v"; cwd="$h"; at="$P"; }
     done
-    rest="$scan"; reads='^(branch([[:space:]]+(--show-current|--list|--all|-a|-r|-v|-vv))*|worktree[[:space:]]+list([[:space:]]+--porcelain)?|stash[[:space:]]+(list|show)[^;|&]*|remote([[:space:]]+-v)?|config[[:space:]]+(--get|--list|-l)[^;|&]*|tag([[:space:]]+(-l|--list)[^;|&]*)?|reflog([[:space:]]+show[^;|&]*)?)[[:space:]]*($|[;|&)])'
+    # Outside material may be checked out in a temporary folder.
+    away='^([a-z]:)?(/.*)?/(tmp|temp|folders)/[^$]+$'; rest="$scan"; reads='^(branch([[:space:]]+(--show-current|--list|--all|-a|-r|-v|-vv))*|worktree[[:space:]]+list([[:space:]]+--porcelain)?|stash[[:space:]]+(list|show)[^;|&]*|remote([[:space:]]+-v)?|config[[:space:]]+(--get|--list|-l)[^;|&]*|tag([[:space:]]+(-l|--list)[^;|&]*)?|reflog([[:space:]]+show[^;|&]*)?)[[:space:]]*($|[;|&)])'
     while [[ $rest =~ (^|[^a-z0-9_./-]|/(bin|cmd)/)git(\.exe)?[\"\']?([[:space:]].*)$ ]]; do
-      rest="${BASH_REMATCH[4]}"; before="${scan%"$rest"}"; dir=
-      while [[ $rest =~ ^[[:space:]]+(-[^[:space:]\;\|\&\)]*)(.*)$ ]]; do o="${BASH_REMATCH[1]}"; rest="${BASH_REMATCH[2]}"
+      rest="${BASH_REMATCH[4]}"; before="${scan%"$rest"}"; dir=; gd=
+      while [[ $rest =~ ^[[:space:]]+(-[^[:space:]\;\|\&\)]*)(.*)$ ]]; do o="${BASH_REMATCH[1]}"; rest="${BASH_REMATCH[2]}"; [[ $o != --git-dir* && $o != --work-tree* ]] || gd=1
         [[ $o == -c || $o == --git-dir || $o == --work-tree ]] && [[ $rest =~ ^[[:space:]]+(\"[^\"]*\"|\'[^\']*\'|[^[:space:]\;\|\&]+)(.*)$ ]] || continue
         v="${BASH_REMATCH[1]//[\"\']/}"; rest="${BASH_REMATCH[2]}"; [[ $o != -c || $v == *=* ]] || { [[ $v =~ ^(/|~|[a-z]:) ]] && dir="$v" || dir="${dir:+$dir/}$v"; }; done
       rest="${rest#"${rest%%[! ]*}"}"; sub="${rest%%[[:space:]\;\|\&\)\"\']*}"; tail="${rest#"$sub"}"
@@ -109,6 +121,7 @@ case "$tool" in
           args="${tail%%[;|&]*}"; while [[ $args =~ [0-9]*\>+[[:space:]]*[^[:space:]]*|(--depth|--branch|--filter|--origin|-b|-c|-o|-j)[[:space:]]+[^[:space:]]+ ]]; do args="${args/"${BASH_REMATCH[0]}"/ }"; done
           read -ra words <<< "${args//[\"\'()]/ }"; m=(); for w in "${words[@]}"; do [[ $w == -* ]] || m+=("$w"); done; [ $sub = init ] && n=1 || n=2; h="$cwd"; cwd="$at"; [ ${#m[@]} -ge $n ] && resolve "${m[n-1]}" || resolve .; cwd="$h"; unset m
           [[ -n $at && $P != "$repo" && $P != "$repo"/* ]] || deny "git $sub은 이 저장소 밖의 폴더를 대상으로만 실행할 수 있습니다."; continue;;
+        checkout|switch|fetch|pull|submodule) norm "$at"; [[ -n $gd || ! $V/ =~ $away || $V/ == "$repo"/* ]] || continue;;&
         restore|apply) ;;
         checkout) [[ $tail =~ ^[[:space:]]+(--|[^-[:space:]][^[:space:]]*[[:space:]]+--)[[:space:]] ]] || deny "git checkout은 '-- <파일>' 형식만 쓸 수 있습니다.";;
         cherry-pick) [[ $tail =~ ^[[:space:]]+(-n|--no-commit)[[:space:]] ]] || deny "git cherry-pick은 -n과 함께만 쓸 수 있습니다.";;
