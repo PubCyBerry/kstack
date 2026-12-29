@@ -20,7 +20,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Edit|Write|NotebookEdit|Read|Grep|Bash|PowerShell",
+        "matcher": "Edit|Write|NotebookEdit|Read|Grep|Bash|PowerShell|Monitor|CronCreate|ScheduleWakeup",
         "hooks": [
           {
             "type": "command",

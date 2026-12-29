@@ -13,7 +13,7 @@ if ($h.tool -in 'Read', 'Edit', 'Write', 'NotebookEdit') {
   if ($repo -and -not $p.StartsWith("$repo/") -and ($p -match '/temp/claude/' -or $p.StartsWith('/tmp/'))) { exit 0 }
   foreach ($t in $trees) {
     if (-not $p.StartsWith("$t/")) { continue }; $rel = $p.Substring($t.Length + 1); if ($rel.StartsWith('.ar-report/')) { exit 0 }
-    if ($phase -eq 'draft') { if ($rel.StartsWith('.autoresearch/')) { exit 0 }; Deny '승인 전에는 .autoresearch/ 안의 계약서와 평가 코드만 작성할 수 있습니다.' }
+    if ($phase -eq 'draft') { if ($rel.StartsWith('.autoresearch/')) { exit 0 }; Deny '자격 시험을 통과하기 전에는 .autoresearch/ 안의 계약서와 평가 코드만 작성할 수 있습니다.' }
     if ($rel.StartsWith('.autoresearch/')) { Deny '승인된 계약서와 평가 코드는 수정할 수 없습니다.' }
     foreach ($s in $scope) { if ($rel -like $s) { exit 0 } }; Deny "계약서의 수정 범위를 벗어난 파일입니다: $rel"
   }
@@ -21,39 +21,59 @@ if ($h.tool -in 'Read', 'Edit', 'Write', 'NotebookEdit') {
 }
 $hiddenDir = '실행기의 기록이나 감사용 입력, 봉인 입력이 포함된 폴더'
 function Resolve-Full($p, $from) { # an absolute path without . or .., relative to $from and cut at the first glob
-  $v = (Format-Path $p) -replace '/\*.*$', ''; if ("$p" -notmatch '^([/\\~]|[A-Za-z]:)') { $v = (Format-Path $from) + '/' + $v }
-  $o = New-Object Collections.Generic.List[string]; foreach ($s in $v -split '/') { if ($s -eq '..') { if ($o.Count) { $o.RemoveAt($o.Count - 1) } } elseif ($s -and $s -ne '.') { $o.Add($s) } }; $(if ($v -match '^[a-z]:') { '' } else { '/' }) + ($o -join '/')
+  $v = Format-Path $p; if ("$p" -notmatch '^([/\\~]|[A-Za-z]:)') { $v = (Format-Path $from) + '/' + $v }
+  $o = New-Object Collections.Generic.List[string]; foreach ($s in $v -split '/') { if ($s -match '[*?[{]') { break }; if ($s -eq '..') { if ($o.Count) { $o.RemoveAt($o.Count - 1) } } elseif ($s -and $s -ne '.') { $o.Add($s) } }; $(if ($v -match '^[a-z]:') { '' } else { '/' }) + ($o -join '/')
 }
 function Test-Under($p, $dirs) { foreach ($d in $dirs) { if ($p -eq $d -or $p.StartsWith("$d/")) { return $true } }; $false }
 function Test-Search($p) { # true if $p is a hidden path, or a folder above or below one
   if (-not $h.cwd -and "$p" -notmatch '^([/\\~]|[A-Za-z]:)') { return $true }; $v = Resolve-Full $p $h.cwd; (Test-Under $v $hide) -or @($hide | Where-Object { $_.StartsWith($v.TrimEnd('/') + '/') }).Count -gt 0
 }
-function Test-Main($p) { if (-not $repo -or $p -notmatch '^(/|~|[a-z]:)') { return $false }; $v = Resolve-Full $p $h.cwd; (Test-Under $v @($repo)) -and -not (Test-Under $v $trees) }
+function Test-Main($p, $from) { # true if $p, relative to the folder the command runs in, is in the main checkout and not in an experiment worktree
+  if (-not $repo -or $p -match '^([$&]|nul$)' -or (-not $from -and $p -notmatch '^(/|~|[a-z]:)')) { return $false }; $v = Resolve-Full $p $from; (Test-Under $v @($repo)) -and -not (Test-Under $v $trees) }
 if ($h.tool -eq 'Grep' -and (Test-Search $(if ($h.path) { $h.path } else { '.' }))) { Deny "$($hiddenDir)는 검색할 수 없습니다. 검색할 폴더를 좁히십시오." }
-if ($h.tool -in 'Bash', 'PowerShell') {
-  $low = ($h.text -replace '\\', '/').ToLowerInvariant(); $quoted = '("[^"]*"|''[^'']*'')'
-  if ($low -match 'approve\.(sh|ps1)') { Deny '승인은 사용자가 직접 입력한 문구로만 기록됩니다.' }
+if ($h.tool -in 'CronCreate', 'ScheduleWakeup', 'Bash', 'PowerShell', 'Monitor') {
+  $low = ($h.text -replace '\\', '/').ToLowerInvariant(); $quoted = '("[^"]*"|''[^'']*'')'; $tick = [string][char]96
+  if ($low -match '(승인|approve)\s+[0-9a-f]{6}([^0-9a-f]|$)|autoresearch\s+해제|approve\.(sh|ps1)') { Deny '승인은 사용자가 직접 입력한 문구로만 기록됩니다.' }
+  if ($h.tool -in 'CronCreate', 'ScheduleWakeup') { exit 0 }
   foreach ($x in $hide) { $alt = if ($x -match '^([a-z]):/(.*)$') { "/$($Matches[1])/$($Matches[2])" } else { $x }; if ($low.Contains($x) -or $low.Contains($alt)) { Deny '실행기의 기록과 감사용 입력, 봉인 입력의 경로가 포함된 명령입니다.' } }
   foreach ($x in '.kstack', 'ar_home', 'core.hookspath', '--no-verify', 'claude_code_session_id') { if ($low.Contains($x)) { Deny '실행기의 설정을 우회하는 명령입니다.' } }
-  # Text given to ar.sh options and grep patterns is not a command. A substitution inside double quotes still runs, so it stays.
-  $scan = [regex]::Replace($low, "(--(?:approach|title|why|source|reason|hypothesis)[\s=]+|ar\.(?:sh|ps1)[""']?\s+(?:-c\s+\S+\s+)?note\s+|(?:rg|[ef]?grep)(?:\s+-\S+)*\s+)$quoted", { param($m) $q = $m.Groups[2].Value; $m.Groups[1].Value + $(if ($q[0] -eq '"' -and ($q.Contains('$(') -or $q.Contains([string][char]96))) { " $($q.Trim('"')) " } else { ' text ' }) })
-  if (($scan -replace '--[a-z-]+[\s=]+["'']?claude', ' ') -match '(^|[^a-z0-9_./-])claude(\.exe|\.cmd)?["'']?\s+\S') { Deny 'claude를 다시 호출할 수 없습니다.' }
+  $shell = '(^|[^a-z0-9_.-])((ba|z|da|k)?sh|powershell|pwsh|xargs|eval|source|iex|invoke-expression)(\.exe)?([^a-z0-9_]|$)'
+  # A here-document is data unless a shell reads it or it holds a substitution that runs. Read-Hook turned its newlines into " ; ".
+  $low = [regex]::Replace("$low ;", '(?<pre>[^;]*)<<-?\s*(?<q>["'']?)(?<tag>[a-z0-9_]+)["'']?(?<first>.*?) ; (?<body>.*?)(?<=;) ?\k<tag> ;', { param($m) $g = $m.Groups; $b = $g['body'].Value; $f = $g['first'].Value
+      if ("$($g['pre'].Value) $f" -match $shell -or (-not $g['q'].Value -and ($b.Contains('$(') -or $b.Contains($tick)))) { "$($g['pre'].Value)<<$f ; $b ;" } else { "$($g['pre'].Value)<< text $f ;" } }) -replace ' ;$', ''
+  # Text given to ar.sh options, search patterns, and echo is not a command. A substitution inside double quotes still runs, so it stays.
+  $piped = $low -match '\|\s*([^|;&\s]*/)?((ba|z|da|k)?sh|powershell|pwsh|xargs|iex|invoke-expression)([^a-z0-9_]|$)'
+  $scan = [regex]::Replace($low, "(--(?:approach|title|why|source|reason|hypothesis)[\s=]+|ar\.(?:sh|ps1)[""']?\s+(?:-c\s+\S+\s+)?note\s+|(?:rg|[ef]?grep|echo|printf)(?:\s+-\S+)*\s+)$quoted", { param($m) $k = $m.Groups[1].Value; $q = $m.Groups[2].Value
+      $k + $(if ($k -match '--files|--regexp=' -or ($piped -and $k -match '^(echo|printf)')) { $q } elseif ($q[0] -eq '"' -and ($q.Contains('$(') -or $q.Contains($tick))) { " $($q.Trim('"')) " } else { ' text ' }) })
+  if (($scan -replace '(--[a-z-]+[\s=]+|(rg|[ef]?grep)(\s+-\S+)*\s+)["'']?claude', ' ') -match '(^|[^a-z0-9_./-])claude(\.exe|\.cmd)?["'']?\s+[^\s;|&)]|(^|[;|&(])\s*claude(\.exe|\.cmd)?\s*($|[;|&)])') { Deny 'claude를 다시 호출할 수 없습니다.' }
+  # gh changes the remote repository, so only its read commands are allowed.
+  foreach ($m in [regex]::Matches($scan, '(?:^|[^a-z0-9_./-]|/bin/)gh(?:\.exe)?["'']?\s+([^;|]*)')) { $v = $m.Groups[1].Value
+    $safe = if ($v -match '^api\s') { -not ($v -match '\s(-x|--method)[\s=]*(post|put|patch|delete)' -or ($v -match '\s(-f|--field|--raw-field|--input)' -and $v -notmatch '\s(-x|--method)[\s=]*get')) } else { $v -match '^(search|status|help|version|--version|auth\s+status|[a-z-]+\s+(list|view|diff|checks|status|watch|download|clone))([\s&]|$)' }
+    if (-not $safe) { Deny '실험 중에는 gh로 원격 저장소를 변경할 수 없습니다.' } }
   # Paths: a folder that contains a hidden path, and changes to the main checkout.
-  foreach ($part in ($low -replace '\$\{home\}|\$home|\$env:userprofile', '~') -split '[;|&]') {
+  # Inside quotes > ; | & are text, except in bash -c "...", and in a POSIX shell * ? [ { ~ are not expanded.
+  $bare = [regex]::Replace($scan, "((?:sh|powershell)(?:\.exe)?(?:\s+-\S+)*?\s+-c(?:ommand)?\s+)?$quoted", { param($m) $q = $m.Groups[2].Value; if ($m.Groups[1].Success) { "$($m.Groups[1].Value) ; $($q.Substring(1, $q.Length - 2)) ; " } elseif ($q -match '[>;|&]') { ' text ' } elseif ($h.tool -eq 'PowerShell') { $q } else { $q -replace '[*?[{~]', '_' } }); $at = "$($h.cwd)"
+  foreach ($part in ($bare -replace '\$\{home\}|\$home|\$env:userprofile', '~') -split '[;|&]') {
     $walks = $part -match '(^|[^a-z0-9_./-])(rg|[ef]?grep|findstr|select-string|sls|cd|pushd|set-location|find)(\.exe)?\s'
-    $writes = if ($part -match '(^|[^a-z0-9_./-])(rm|mv|cp|touch|tee|truncate|sed\s+-i|(set|add|clear)-content|out-file|(remove|move|copy|new)-item)[^a-z]') { $Matches[2] } else { '' }
-    foreach ($m in [regex]::Matches($part, '>+\s*["'']?([^>\s"'')]+)')) { if (Test-Main $m.Groups[1].Value) { Deny "기본 작업 폴더의 파일은 수정할 수 없습니다: $($m.Groups[1].Value)" } }
+    $writes = if ($part -match '(^|[^a-z0-9_./-])(rm|mv|cp|touch|tee|truncate|rsync|ln|dd|patch|(sed|perl)(\s+-\S+)*\s+(-[a-z]*i|--in-place)|(set|add|clear)-content|out-file|(remove|move|copy|new)-item)[^a-z]') { $Matches[2] } else { '' }; $tail = if ($writes) { $part.Substring($part.IndexOf($writes) + $writes.Length) } else { '' }
+    foreach ($m in [regex]::Matches($part, '>+\s*["'']?([^>\s"'')]+)')) { if (Test-Main $m.Groups[1].Value $at) { Deny "기본 작업 폴더의 파일은 수정할 수 없습니다: $($m.Groups[1].Value)" } }
     $words = @($part -split '[\s"''()=,<>\x60]+' | Where-Object { $_ })
     foreach ($w in $words) {
-      if (($w -match '^([a-z]:/|/[^/]{2,})' -or ($walks -and $w -match '^([/.~]|[a-z]:$)' -and $w -ne '/')) -and (Test-Search $w)) { Deny "$($hiddenDir)에는 접근할 수 없습니다: $w" }
-      if ($writes -and ($writes -notin 'cp', 'copy-item' -or $w -eq $words[-1]) -and (Test-Main $w)) { Deny "기본 작업 폴더의 파일은 수정할 수 없습니다: $w" }
+      if (($w -match '^([a-z]:/|/[^/]{2,}|~(/|$))' -or ($walks -and $w -match '^([/.~]|[a-z]:$)' -and $w -ne '/')) -and (Test-Search $w)) { Deny "$($hiddenDir)에는 접근할 수 없습니다: $w" }
     }
+    if ($writes) { $words = @(($tail -replace '\d*>+\s*\S+', ' ') -split '[\s"''()=,\x60]+' | Where-Object { $_ }); for ($k = 0; $k -lt $words.Count; $k++) { $w = $words[$k]; if (-not $w.StartsWith('-') -and ($writes -notin 'cp', 'copy-item', 'rsync', 'ln' -or $k -eq $words.Count - 1) -and (Test-Main $w $at)) { Deny "기본 작업 폴더의 파일은 수정할 수 없습니다: $w" } } }
+    if ($part -match '^[\s(]*(cd|pushd|set-location)\s+(.+)$') { $at = Resolve-Full ($Matches[2] -replace '["'')]', '').Trim() $at }
   }
-  $free = '', 'status', 'diff', 'show', 'log', 'grep', 'blame', 'ls-files', 'ls-tree', 'cat-file', 'hash-object', 'rev-parse', 'rev-list', 'merge-base', 'describe', 'shortlog', 'show-ref', 'for-each-ref', 'version', 'help', 'check-ignore', '--version'
+  $free = '', 'status', 'diff', 'show', 'log', 'grep', 'blame', 'ls-files', 'ls-tree', 'cat-file', 'hash-object', 'rev-parse', 'rev-list', 'merge-base', 'describe', 'shortlog', 'show-ref', 'for-each-ref', 'ls-remote', 'version', 'help', 'check-ignore'
   $reads = '^(branch(\s+(--show-current|--list|--all|-a|-r|-v|-vv))*|worktree\s+list(\s+--porcelain)?|stash\s+(list|show)[^;|&]*|remote(\s+-v)?|config\s+(--get|--list|-l)[^;|&]*|tag(\s+(-l|--list)[^;|&]*)?|reflog(\s+show[^;|&]*)?)\s*($|[;|&)])'
-  $rest = $scan; while ($rest -match "(^|[^a-z0-9_./-])git(\.exe)?[""']?(?<opts>(\s+(-c|--git-dir|--work-tree)\s+($quoted|[^\s;|&]+)|\s+-\S+)*)\s+(?<sub>[^\s;|&)""']*)(?<tail>.*)$") {
-    $sub = $Matches.sub; $tail = $Matches.tail; $opts = $Matches.opts; $before = $scan.Substring(0, $scan.Length - $rest.Length) + $rest.Substring(0, $rest.IndexOf($Matches[0])); $rest = $tail
+  $rest = $scan; while ($rest -match "(^|[^a-z0-9_./-]|/(bin|cmd)/)git(\.exe)?[""']?(?<opts>(\s+(-c|--git-dir|--work-tree)\s+($quoted|[^\s;|&]+)|\s+-[^\s;|&)]*)*)(\s+(?<sub>[^-\s;|&)""'][^\s;|&)""']*)|(?=[\s;|&)]|$))(?<tail>.*)$") {
+    $sub = "$($Matches.sub)"; $tail = $Matches.tail; $opts = $Matches.opts; $before = $scan.Substring(0, $scan.Length - $rest.Length) + $rest.Substring(0, $rest.IndexOf($Matches[0])); $rest = $tail
     if ("$sub$tail" -match $reads -or $sub -in $free) { continue }
+    $at = "$($h.cwd)"; if ($before -match ".*(^|[^a-z0-9_./-])(cd|pushd|set-location)\s+(?<to>$quoted|[^\s;|&]+)") { $at = Resolve-Full ($Matches.to -replace '["'']', '') $at }
+    foreach ($m in [regex]::Matches($opts, "\s-c\s+($quoted|\S+)")) { $v = $m.Groups[1].Value -replace '["'']', ''; if (-not $v.Contains('=')) { $at = Resolve-Full $v $at } }
+    if ($sub -in 'clone', 'init') { # allowed for outside material, in a folder that is not part of this repository
+      $m = @((($tail -split '[;|&]')[0] -replace '\d*>+\s*\S*|(--depth|--branch|--filter|--origin|-b|-c|-o|-j)\s+\S+', ' ') -split '[\s"''()]+' | Where-Object { $_ -and -not $_.StartsWith('-') }); $k = if ($sub -eq 'init') { 1 } else { 2 }
+      if (-not $at -or (Test-Under (Resolve-Full $(if ($m.Count -ge $k) { $m[$k - 1] } else { '.' }) $at) @($repo))) { Deny "git $sub은 이 저장소 밖의 폴더를 대상으로만 실행할 수 있습니다." }; continue }
     switch ($sub) {
       { $_ -in 'restore', 'apply' } { }
       checkout { if ($tail -notmatch '^\s+(--|[^-\s]\S*\s+--)\s') { Deny "git checkout은 '-- <파일>' 형식만 쓸 수 있습니다." } }
@@ -63,10 +83,7 @@ if ($h.tool -in 'Bash', 'PowerShell') {
     }
     if ($sub -eq 'notes') { continue }
     # restore, apply, checkout --, and cherry-pick -n change files, so they must run inside an experiment worktree.
-    if (-not $h.cwd) { Deny '명령을 실행하는 폴더를 확인하지 못했습니다.' }; $at = Format-Path $h.cwd
-    if ($before -match ".*(^|[^a-z0-9_./-])(cd|pushd|set-location)\s+(?<to>$quoted|[^\s;|&]+)") { $at = Resolve-Full ($Matches.to -replace '["'']', '') $at }
-    if ($opts -match "\s-c\s+(?<to>$quoted|[^\s=]+)$") { $at = Resolve-Full ($Matches.to -replace '["'']', '') $at }
-    if (-not (Test-Under $at $trees)) { Deny "git $sub은 실험용 worktree 안에서만 실행할 수 있습니다: $trees" }
+    if (-not $at) { Deny '명령을 실행하는 폴더를 확인하지 못했습니다.' }; if (-not (Test-Under (Format-Path $at) $trees)) { Deny "git $sub은 실험용 worktree 안에서만 실행할 수 있습니다: $trees" }
   }
   if ($low -match 'ar\.(sh|ps1)') { [void][IO.Directory]::CreateDirectory("$state/pulse"); Write-Text "$state/pulse/$([guid]::NewGuid())" "$($h.sid)`n" }
 }

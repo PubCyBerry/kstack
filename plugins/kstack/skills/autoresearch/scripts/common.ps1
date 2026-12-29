@@ -13,6 +13,6 @@ function Format-Path($p) { $v = ("$p" -replace '^~(?=$|[/\\])', $HOME.Replace('$
 function Read-Hook { # session, tool, path, text, cwd
   $raw = Read-StdIn; try { $j = $raw | ConvertFrom-Json -ErrorAction Stop } catch { $j = $null }
   if (-not $j) { $id = if ($raw -match '"session_id"\s*:\s*"([^"\\]+)"') { $Matches[1] } else { '' }; return @{ sid = $id; tool = ''; path = ''; text = ''; cwd = '' } }
-  $i = $j.tool_input; $path = if ($i.file_path) { $i.file_path } elseif ($i.notebook_path) { $i.notebook_path } else { $i.path }; $text = if ($i.command) { $i.command -replace '\\\r?\n', ' ' -replace '\r?\n', ' ; ' } else { $j.prompt }
+  $i = $j.tool_input; $path = if ($i.file_path) { $i.file_path } elseif ($i.notebook_path) { $i.notebook_path } else { $i.path }; $text = if ($i.command) { $i.command -replace '\\\r?\n', ' ' -replace '\r?\n', ' ; ' } elseif ($i.prompt) { $i.prompt } else { $j.prompt }
   @{ sid = "$($j.session_id)"; tool = "$($j.tool_name)"; path = "$path"; text = ("$text" -replace '[\r\n\t]', ' '); cwd = "$($j.cwd)" }
 }

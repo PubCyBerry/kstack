@@ -17,5 +17,6 @@ IFS= read -r state < "$pend"; hash=; phase=
 while IFS='=' read -r k v; do case "$k" in hash) hash="$v";; phase) phase="$v";; esac; done < "$state/vars"
 [ "${hash:0:6}" = "$code" ] || say "autoresearch: 계약서가 바뀌어 승인 코드 $code를 쓸 수 없습니다."
 printf 'hash=%s\nsession=%s\ntime=%(%Y-%m-%dT%H:%M:%S%z)T\n' "$hash" "$sid" -1 > "$state/approval"
-{ printf 'state=%s\nphase=run\n' "$state"; cat "$state/guard.list"; } > "$AR_HOME/active/$sid"; rm -f "$pend"
-say "autoresearch: 사용자가 계약서를 승인했습니다. ar.sh qualify를 실행하십시오."
+[ "$phase" = draft ] && next="ar.sh qualify를 실행하십시오." || { phase=run; next="ar.sh status로 진행 상황을 확인하고 이어서 진행하십시오."; }
+{ printf 'state=%s\nphase=%s\n' "$state" "$phase"; cat "$state/guard.list"; } > "$AR_HOME/active/$sid"; rm -f "$pend"
+say "autoresearch: 사용자가 계약서를 승인했습니다. $next"

@@ -5,7 +5,7 @@ SK="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; })"
 T="$(mktemp -d)"; T="$(cd "$T" && { pwd -W 2>/dev/null || pwd; })"; trap 'cd /; [ -n "${KEEP:-}" ] && cp -r "$AR_HOME/reports/." "$KEEP/"; rm -rf "$T"' EXIT
 export AR_HOME="$T/home" CLAUDE_CODE_SESSION_ID=sess-1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t GIT_CONFIG_GLOBAL="$T/gitconfig"; printf '[core]\n\tautocrlf = false\n[init]\n\tdefaultBranch = main\n' > "$T/gitconfig"
 FAILS=0; ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; [ -n "${2:-}" ] && echo "     $2" | head -c 600; FAILS=$((FAILS + 1)); }
-esc() { local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; printf %s "$s"; }
+esc() { local s="${1//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\n'/\\n}"; printf %s "$s"; }
 script() { if [ "$IMPL" = ps1 ]; then AR_NO_BASH=1 "${PS_EXE:-powershell.exe}" -NoProfile -ExecutionPolicy Bypass -File "$SK/scripts/$1.ps1" "${@:2}"; else bash "$SK/scripts/$1.sh" "${@:2}"; fi; }
 hook() { printf '{"session_id":"%s","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"%s","tool_input":{"%s":"%s"}}' "${SID:-sess-1}" "$(esc "${CWD:-$T/repo}")" "$1" "$2" "$(esc "$3")" | script guard; }
 prompt() { printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","prompt":"%s"}' "${SID:-sess-1}" "$(esc "$1")" | script approve; }
