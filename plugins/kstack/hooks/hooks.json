@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo `# <#` >/dev/null\nfor f in \"$HOME\"/.kstack/autoresearch/active/*; do [ -e \"$f\" ] && exec bash \"${CLAUDE_PLUGIN_ROOT}/skills/autoresearch/scripts/guard.sh\"; done; exit 0\n#> > $null\nif (Test-Path \"$HOME/.kstack/autoresearch/active/*\") { & powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/skills/autoresearch/scripts/guard.ps1\"; exit $LASTEXITCODE }"
+            "command": "echo `# <#` >/dev/null\nfor f in \"$HOME\"/.kstack/autoresearch/active/*; do [ -e \"$f\" ] || exit 0; [ -n \"$j\" ] || IFS= read -r -d '' j; case \"$j\" in *'\"session_id\":\"'\"${f##*/}\"'\"'*) printf %s \"$j\" | bash \"${CLAUDE_PLUGIN_ROOT}/skills/autoresearch/scripts/guard.sh\"; exit $?;; esac; done; exit 0\n#> > $null\nif (Test-Path \"$HOME/.kstack/autoresearch/active/*\") { & powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/skills/autoresearch/scripts/guard.ps1\"; exit $LASTEXITCODE }"
           }
         ]
       }
