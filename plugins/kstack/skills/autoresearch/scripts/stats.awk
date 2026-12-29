@@ -1,7 +1,8 @@
 # Statistics and decisions. Input rows of a raw file: <pair> <metric> <base> <candidate>.
 # Usage: awk -v mode=<mode> -v defs="key:better:rel|abs:min:role:limit;..." -f stats.awk <file> [front files]
 #   summary  prints: metric base value gain se n sd   (gain > 0 is an improvement; percent when rel)
-#   single   prints: accept|reject|limit <reason>
+#   single   prints: accept|reject|limit <reason>; the gain must exceed the standard error and reach minEffect
+#   keep     same without minEffect, for audits and for checking changes that were already accepted
 #   pareto   same, and "drop <id>" for each frontier configuration the candidate dominates
 #   -v sd0="key:sd;..." is the spread seen in qualification; it keeps a lucky small sample from looking exact
 #   noise    prints: <pairs needed> <largest |gain|/se>
@@ -46,10 +47,10 @@ END {
   if (mode == "noise") { printf "%d %.3g\n", need, worst; exit }
   if (mode == "summary") exit
   if (why != "") { print "limit " why; exit }
-  if (mode == "single") { for (i = 1; i <= nd; i++) if (role[key[i]] == "goal") { k = key[i]; print (g[k] > e[k] ? "accept" : "reject") " " sprintf("%.3g", g[k]) " ± " sprintf("%.3g", e[k]) } exit }
+  if (mode == "single" || mode == "keep") { for (i = 1; i <= nd; i++) if (role[key[i]] == "goal") { k = key[i]; small = mode == "single" && g[k] < min[k] + 0; print (g[k] > e[k] && !small ? "accept" : "reject") " " sprintf("%.3g", g[k]) " ± " sprintf("%.3g", e[k]) (g[k] > e[k] && small ? ", 최소 개선폭 " min[k] " 미달" : "") } exit }
   for (j = 1; j <= nf; j++) {
     id = ids[j]; ahead = behind = 0
-    for (i = 1; i <= nd; i++) if (role[key[i]] == "goal") { k = key[i]; diff = g[k] - fg[id, k]; t = z * sqrt(e[k] ^ 2 + fs[id, k] ^ 2); if (diff > t && diff > 0) ahead++; if (-diff > t && diff < 0) behind++ }
+    for (i = 1; i <= nd; i++) if (role[key[i]] == "goal") { k = key[i]; diff = g[k] - fg[id, k]; t = z * sqrt(e[k] ^ 2 + fs[id, k] ^ 2); if (diff > t && diff > 0 && diff >= min[k] + 0) ahead++; if (-diff > t && diff < 0) behind++ }
     if (!ahead) { print "reject " (id == 0 ? "기준" : "#" id) " 구성보다 우수한 지표가 없음"; exit }
     if (!behind) drop[++dn] = id
   }
