@@ -16,7 +16,7 @@
 - `minEffect`에는 사용자에게 의미가 있는 최소 개선폭을 적는다. 이보다 작은 개선은 기각된다. 측정 노이즈보다 지나치게 작으면 자격 시험에서 불합격한다.
 - 처음 값이 0일 수 있는 지표(오류 수 등), `judge` 지표, 연구 주제에는 비율의 기준값이 없으므로 `minEffect`와 `limit`을 % 없이 절대값으로 적는다.
 - 비율로 적은 `limit`은 처음 코드가 기준이다. 채택이 쌓여도 기준은 바뀌지 않는다.
-- `scope.editable`의 `*`는 하위 폴더까지 포함한다. `*.py`는 모든 폴더의 Python 파일이다. `.autoresearch/`는 항상 제외된다.
+- `scope.editable`의 `*`는 하위 폴더까지 포함한다. `*.py`는 모든 폴더의 Python 파일이다. 폴더는 `src/`가 아니라 `src/*`로 적는다. `.autoresearch/`는 항상 제외된다.
 
 ## 2. 입력
 
@@ -30,10 +30,11 @@
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
-node .autoresearch/make-input.js "$AR_SPLIT" "$AR_SEED" > "$TMPDIR/in.json"
-ms="$(node .autoresearch/bench.js "$TMPDIR/in.json")"   # 준비 단계는 시간에서 제외
+d="$(mktemp -d)"; trap 'rm -rf "$d"' EXIT               # 동시에 측정해도 섞이지 않는 폴더
+node .autoresearch/make-input.js "$AR_SPLIT" "$AR_SEED" > "$d/in.json"
+ms="$(node .autoresearch/bench.js "$d/in.json")"   # 준비 단계는 시간에서 제외
 echo "metric time $ms"
-echo "metric mem $(cat "$TMPDIR/peak")"
+echo "metric mem $(cat "$d/peak")"
 ```
 
 - 실행기가 기준과 후보를 번갈아 여러 번 호출한다. 스크립트 안에서는 한 번의 측정이 안정될 만큼만 반복한다.
@@ -41,7 +42,7 @@ echo "metric mem $(cat "$TMPDIR/peak")"
 - 같은 seed에는 항상 같은 입력을 만든다.
 - 결과가 틀리면 0이 아닌 값으로 종료한다.
 
-`judge` 지표의 `judge.sh`는 `AR_A`와 `AR_B` 폴더의 결과를 비교해 마지막 줄에 `A`, `B`, `tie` 중 하나를 출력한다. 순서는 실행기가 무작위로 정한다. 비용이 드는 모델을 호출하면 계약서의 `assume`에 적는다.
+`judge` 지표의 `judge.sh`는 `AR_A`와 `AR_B` 폴더의 결과를 비교해 마지막 줄에 `A`, `B`, `tie` 중 하나를 출력한다. 순서는 실행기가 무작위로 정한다. 처음 코드나 직전에 채택된 코드와의 승패만 알 수 있으므로 지표가 둘 이상인 파레토 탐색의 목표로는 쓸 수 없다. 이때는 품질을 점수로 측정하거나, `judge` 지표만 목표로 두고 나머지를 `role = guard`로 등록한다. 비용이 드는 모델을 호출하면 계약서의 `assume`에 적는다.
 
 ## 4. 정확성 검사와 자격 시험용 스크립트
 

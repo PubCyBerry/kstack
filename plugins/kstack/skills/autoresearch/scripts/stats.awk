@@ -14,7 +14,12 @@ BEGIN {
   z = zfor(goals)
   ns = split(sd0, S0, ";"); for (i = 1; i <= ns; i++) { split(S0[i], f, ":"); floor0[f[1]] = f[2] + 0 }
 }
-# mode=front: every argument is a file of audit statistics; prints the ids that stay on the frontier. A tie keeps the older one.
+function duel(c, h,  q, k, diff, t) { # sets ahead and behind: the goals where c is clearly better or worse than h
+  ahead = behind = 0
+  for (q = 1; q <= nd; q++) if (role[key[q]] == "goal") { k = key[q]; diff = fg[c, k] - fg[h, k]; t = z * sqrt(fs[c, k] ^ 2 + fs[h, k] ^ 2); if (diff > t && diff > 0) ahead++; if (-diff > t && diff < 0) behind++ }
+}
+# mode=front: the arguments are files of audit statistics, oldest first; prints the ids that stay on the frontier.
+# A tie is not transitive, so clear losers leave first, and then a tie counts only against a configuration that stays. At least one always stays.
 mode == "front" { if (FILENAME != last) { last = FILENAME; id = FILENAME; sub(/.*\//, "", id); ids[++nf] = id } fg[id, $1] = $4; fs[id, $1] = $5; next }
 mode == "pareto" && FILENAME != ARGV[1] { if (FILENAME != last) { last = FILENAME; id = FILENAME; sub(/.*\//, "", id); ids[++nf] = id } fg[id, $1] = $4; fs[id, $1] = $5; next }
 $2 in better {
@@ -24,11 +29,8 @@ $2 in better {
 }
 END {
   if (mode == "front") {
-    for (i = 1; i <= nf; i++) { c = ids[i]; out = 0
-      for (j = 1; j <= nf && !out; j++) { h = ids[j]; if (h == c) continue; ahead = behind = 0
-        for (q = 1; q <= nd; q++) if (role[key[q]] == "goal") { k = key[q]; diff = fg[c, k] - fg[h, k]; t = z * sqrt(fs[c, k] ^ 2 + fs[h, k] ^ 2); if (diff > t && diff > 0) ahead++; if (-diff > t && diff < 0) behind++ }
-        if (!ahead && (behind || h + 0 < c + 0)) out = 1 }
-      if (!out) print c }
+    for (i = 1; i <= nf; i++) for (j = 1; j <= nf && !(i in out); j++) if (j != i && !(j in out)) { duel(ids[i], ids[j]); if (!ahead && behind) out[i] = 1 }
+    for (i = 1; i <= nf; i++) { for (j = 1; j < i && !(i in out); j++) if (!(j in out)) { duel(ids[i], ids[j]); if (!ahead && !behind) out[i] = 1 } if (!(i in out)) print ids[i] }
     exit
   }
   if (bad != "") { print "error " bad " 기준값이 0이면 비율로 판정할 수 없습니다"; exit }
