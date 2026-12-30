@@ -1,0 +1,22 @@
+{
+  "name": "kstack-pi",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "keywords": ["pi-package"],
+  "pi": {
+    "extensions": [
+      "./pi/extensions/async-shell/index.js",
+      "./pi/extensions/tool-monitor/index.js",
+      "./pi/extensions/loop-guard/index.js"
+    ]
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "scripts": {
+    "test": "node --test pi/tests/*.test.js"
+  }
+}

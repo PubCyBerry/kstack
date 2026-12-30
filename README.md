@@ -1,8 +1,18 @@
 # kstack
 
-Personal plugins for coding agents such as Claude Code and Codex.
+Personal plugins for coding agents, including Claude Code and Pi.
 
-## Installation
+## Pi
+
+```bash
+pi install git:github.com/PubCyBerry/kstack
+```
+
+Run `pi update git:github.com/PubCyBerry/kstack` to update this package.
+Use `pi config` to select individual extensions. See the [Pi guide](pi/README.md)
+for job controls, limits and local development.
+
+## Claude Code installation
 
 ```bash
 claude plugin marketplace add PubCyBerry/kstack
@@ -38,6 +48,9 @@ Removing the marketplace also uninstalls the kstack plugin.
 
 | Path | Description |
 |---|---|
+| `package.json` | Pi package manifest |
+| `pi/extensions/` | Pi extensions, one directory per extension |
+| `pi/tests/` | Pi extension tests |
 | `.claude-plugin/marketplace.json` | Marketplace definition |
 | `plugins/kstack/.claude-plugin/plugin.json` | Plugin manifest |
 | `plugins/kstack/skills/` | Skills |
