@@ -53,6 +53,11 @@ message or a new session reset the count.
 
 ## Development
 
+Each extension has its own directory under [extensions](extensions/).
+Register its `index.js` in the root [package.json](../package.json) under
+`pi.extensions`. Keep helpers beside the entry point, as in
+[async-shell](extensions/async-shell/), and put tests in [tests](tests/).
+
 From the repository root, run the tests with Node.js 22.19 or newer.
 Start a temporary Pi session with this checkout to try all three extensions.
 

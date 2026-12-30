@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createJobs } from "../jobs.js";
+import { createJobs } from "../extensions/async-shell/jobs.js";
 
 const ok = { content: [{ type: "text", text: "finished" }], structuredContent: { exit_code: 0 } };
 

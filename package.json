@@ -7,9 +7,9 @@
   "keywords": ["pi-package"],
   "pi": {
     "extensions": [
-      "./pi/async-shell.js",
-      "./pi/tool-monitor.js",
-      "./pi/loop-guard.js"
+      "./pi/extensions/async-shell/index.js",
+      "./pi/extensions/tool-monitor/index.js",
+      "./pi/extensions/loop-guard/index.js"
     ]
   },
   "peerDependencies": {

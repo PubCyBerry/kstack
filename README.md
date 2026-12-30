@@ -49,7 +49,8 @@ Removing the marketplace also uninstalls the kstack plugin.
 | Path | Description |
 |---|---|
 | `package.json` | Pi package manifest |
-| `pi/` | Pi extensions and tests |
+| `pi/extensions/` | Pi extensions, one directory per extension |
+| `pi/tests/` | Pi extension tests |
 | `.claude-plugin/marketplace.json` | Marketplace definition |
 | `plugins/kstack/.claude-plugin/plugin.json` | Plugin manifest |
 | `plugins/kstack/skills/` | Skills |

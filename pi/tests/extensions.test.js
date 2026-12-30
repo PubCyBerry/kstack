@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import loopGuard from "../loop-guard.js";
-import { summarize } from "../tool-monitor.js";
+import loopGuard from "../extensions/loop-guard/index.js";
+import { summarize } from "../extensions/tool-monitor/index.js";
 
 test("block the third consecutive identical call and stop a persistent loop", () => {
   const handlers = {};
