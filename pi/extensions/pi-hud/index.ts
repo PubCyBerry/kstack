@@ -4,10 +4,10 @@ import { renderStatusText } from "./layout.ts";
 
 export { formatDuration, formatRate, renderStatusText } from "./layout.ts";
 
-export const STATUS_KEY = "kstack.output-speed";
+export const STATUS_KEY = "kstack.pi-hud";
 const DELTA_TYPES = new Set(["text_delta", "thinking_delta", "toolcall_delta"]);
 
-export function setupOutputSpeed(pi, {
+export function setupPiHud(pi, {
   now = () => performance.now(),
   windowMs = DEFAULT_WINDOW_MS,
   refreshMs = DEFAULT_REFRESH_MS,
@@ -168,6 +168,6 @@ export function setupOutputSpeed(pi, {
   });
 }
 
-export default function outputSpeed(pi) {
-  setupOutputSpeed(pi);
+export default function piHud(pi) {
+  setupPiHud(pi);
 }

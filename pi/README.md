@@ -51,7 +51,7 @@ On the fourth, Pi is asked to stop the loop if every result in that batch
 requests termination. Different arguments, a different tool, a new user
 message or a new session reset the count.
 
-## output-speed
+## pi-hud
 
 Shows output token throughput and tool usage in the footer status. Every state
 has a readable label and an icon, and the status row stays present for the whole
@@ -100,7 +100,7 @@ Start a temporary session with this checkout and ask for a long answer to see
 live updates, followed by the final summary in the footer:
 
 ```bash
-pi -e ./pi/extensions/output-speed/index.ts
+pi -e ./pi/extensions/pi-hud/index.ts
 ```
 
 Example rows:
@@ -116,10 +116,10 @@ Example rows:
 ## Development
 
 Each extension has its own directory under [extensions](extensions/).
-Register its entry point (`index.ts` or `index.js`) in the root [package.json](../package.json) under
+Register its `index.ts` in the root [package.json](../package.json) under
 `pi.extensions`. Keep helpers beside the entry point, as in
 [async-shell](extensions/async-shell/), and put tests in [tests](tests/).
-Use `.ts` entry points and helpers when edits must apply on `/reload`.
+All extensions in this package use `.ts` files so edits apply on `/reload`.
 Plain `.js` modules inside this `type: module` package stay cached by Node's
 ESM loader even after Pi clears its extension cache.
 

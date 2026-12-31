@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createOutputMeter } from "../extensions/output-speed/meter.ts";
-import { addToolCount, countToolsFromEntries, toolsText } from "../extensions/output-speed/tools.ts";
-import { cellWidth, formatDuration, formatRate, renderStatusText } from "../extensions/output-speed/layout.ts";
-import { STATUS_KEY, setupOutputSpeed } from "../extensions/output-speed/index.ts";
+import { createOutputMeter } from "../extensions/pi-hud/meter.ts";
+import { addToolCount, countToolsFromEntries, toolsText } from "../extensions/pi-hud/tools.ts";
+import { cellWidth, formatDuration, formatRate, renderStatusText } from "../extensions/pi-hud/layout.ts";
+import { STATUS_KEY, setupPiHud } from "../extensions/pi-hud/index.ts";
 
 const NO_TOOLS = "🔧 Tools: none | Total tool calls: 0";
 const withStatus = (base, tools = NO_TOOLS) => `${base} | ${tools}`;
@@ -180,7 +180,7 @@ function setupExtension(branchEntries = [], initialWidth = 200) {
       getBranch: () => branchEntries,
     },
   };
-  setupOutputSpeed(pi, {
+  setupPiHud(pi, {
     now: clock.now,
     windowMs: 1000,
     refreshMs: 100,
@@ -360,7 +360,7 @@ test("shows a labeled empty result instead of collapsing the footer row", () => 
   assert.equal(app.statuses.includes(undefined), false);
 
   const handlers = {};
-  setupOutputSpeed({ on: (name, handler) => { handlers[name] = handler; } }, {
+  setupPiHud({ on: (name, handler) => { handlers[name] = handler; } }, {
     scheduler: { setInterval() { throw new Error("should not schedule"); }, clearInterval() {} },
     subscribeResize: () => () => {},
   });
