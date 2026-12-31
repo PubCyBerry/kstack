@@ -1,8 +1,16 @@
-<!doctype html><meta charset="utf-8"><style>body{margin:0;display:flex;gap:12px;background:#888}iframe{border:0;flex:none;height:2000px;background:#fff}</style><pre id="result" hidden></pre>
+<!doctype html><meta charset="utf-8"><style>body{margin:0;display:flex;gap:12px;background:#888}body.demo{flex-wrap:wrap}iframe{border:0;flex:none;height:2000px;background:#fff}.demo iframe{height:760px}</style><pre id="result" hidden></pre>
 <script>
 // #src=<url>&w=<width>&from=<screen>&n=<screens>: shows consecutive 2000px screens of the report side by side.
-// Without from, prints the report height at each width. Iframes are used because a browser window cannot be as narrow as a phone.
+// With demo=<count>, one row per demo shows its start, middle, and end. Without either, prints the report height at each width and the number of demos.
+// Iframes are used because a browser window cannot be as narrow as a phone.
 const p = new URLSearchParams(location.hash.slice(1)), from = p.get("from"), add = (w, f) => { const e = document.createElement("iframe"); e.style.width = w + "px"; e.onload = () => setTimeout(() => f(e.contentWindow), 500); e.src = p.get("src"); document.body.append(e); };
-if (from === null) for (const w of [1440, 390]) add(w, v => { result.textContent += `HEIGHT ${w} ${v.document.documentElement.scrollHeight};`; });
+const play = (v, k, at) => { // the slider or the video is moved to the moment; otherwise the play button runs until then
+  const m = [...v.document.querySelectorAll("[data-demo]")].filter(e => e.checkVisibility())[k]; if (!m) return; m.scrollIntoView({ block: "start", behavior: "instant" }); v.scrollBy({ top: -60, behavior: "instant" });
+  const r = m.querySelector("input[type=range]"), b = [...m.querySelectorAll("button")], g = b.find(e => /재생|play/i.test(e.textContent + e.title + e.getAttribute("aria-label"))) || b[0];
+  if (r) { r.value = +(r.min || 0) + (+(r.max || 100) - +(r.min || 0)) * at; for (const t of ["input", "change"]) r.dispatchEvent(new v.Event(t, { bubbles: true })); return; }
+  const seek = () => m.querySelectorAll("video").forEach(e => { const f = () => { e.pause(); e.currentTime = e.duration * Math.min(at, .97); }; e.readyState ? f() : (e.onloadedmetadata = f); }); if (g && at) g.click(); seek(); setTimeout(seek, 300); if (g && at && !m.querySelector("video")) setTimeout(() => /정지|멈춤|pause/i.test(g.textContent + g.title + g.getAttribute("aria-label")) && g.click(), 6000 * at);
+};
+if (p.get("demo")) { document.body.className = "demo"; for (let k = 0; k < +p.get("demo"); k++) for (const at of [0, .5, 1]) add(+p.get("w"), v => play(v, k, at)); }
+else if (from === null) for (const w of [1440, 390]) add(w, v => { result.textContent += `HEIGHT ${w} ${v.document.documentElement.scrollHeight};` + (w === 1440 ? `DEMO ${[...v.document.querySelectorAll("[data-demo]")].filter(e => e.checkVisibility()).length};` : ""); });
 else for (let i = 0; i < +p.get("n"); i++) add(+p.get("w"), v => v.scrollTo({ top: (+from + i) * 2000, behavior: "instant" }));
 </script>
