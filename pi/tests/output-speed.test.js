@@ -86,11 +86,11 @@ test("formatters keep labels, icons and estimated markers", () => {
   const final = { phase: "final", tps: 42.34, tokens: 512, elapsedMs: 11300, estimated: false, ttftMs: 1200 };
   assert.equal(
     renderStatusText({ width: 200, state: final }),
-    "⚡ Output speed: 42.3 tok/s | 🔢 Output tokens: 512 | ⏱ TTFT: 1.2s | 🛠 Generation time: 11.3s | 🔧 Tools: none | Total tool calls: 0",
+    "⚡ Output speed: 42.3 tok/s | ↓ Output tokens: 512 | 🕒 TTFT: 1.2s | ⚙ Generation time: 11.3s | 🔧 Tools: none | Total tool calls: 0",
   );
   assert.equal(
     renderStatusText({ width: 200, state: { ...final, tps: 5, tokens: 1, elapsedMs: 200, ttftMs: 300, estimated: true } }),
-    "⚡ Output speed: ~5.0 tok/s | 🔢 Output tokens: ~1 | ⏱ TTFT: 0.3s | 🛠 Generation time: 0.2s | 🔧 Tools: none | Total tool calls: 0",
+    "⚡ Output speed: ~5.0 tok/s | ↓ Output tokens: ~1 | 🕒 TTFT: 0.3s | ⚙ Generation time: 0.2s | 🔧 Tools: none | Total tool calls: 0",
   );
   assert.equal(renderStatusText({ width: 200, state: { phase: "live", tps: 42.3 } }),
     "⚡ Output speed: ~42.3 tok/s | 🔧 Tools: none | Total tool calls: 0");
@@ -107,10 +107,10 @@ test("adaptive layout stays inside the terminal width and shrinks detail", () =>
   const tools = new Map([["read", 3], ["bash", 2]]);
   const wide = renderStatusText({ width: 200, state: final, toolCounts: tools });
   assert.equal(wide,
-    "⚡ Output speed: 46.7 tok/s | 🔢 Output tokens: 373 | ⏱ TTFT: 1.2s | 🛠 Generation time: 8.0s | 🔧 Tools: read ×3, bash ×2 | Total tool calls: 5");
+    "⚡ Output speed: 46.7 tok/s | ↓ Output tokens: 373 | 🕒 TTFT: 1.2s | ⚙ Generation time: 8.0s | 🔧 Tools: read ×3, bash ×2 | Total tool calls: 5");
   const narrow = renderStatusText({ width: 80, state: final, toolCounts: tools });
   assert.equal(narrow,
-    "⚡ 46.7 tok/s | 🔢 373 tok | ⏱ 1.2s | 🛠 8.0s | 🔧 read ×3, bash ×2 | Total: 5");
+    "⚡ 46.7 tok/s | ↓ 373 tok | 🕒 1.2s | ⚙ 8.0s | 🔧 read ×3, bash ×2 | Total: 5");
   for (const width of [200, 163, 140, 120, 100, 80, 60, 40, 20]) {
     const text = renderStatusText({ width, state: final, toolCounts: tools });
     assert.ok(cellWidth(text) <= width, `status width ${cellWidth(text)} exceeds ${width}`);
@@ -242,7 +242,7 @@ test("streams labeled live estimates every refresh tick and finalizes with provi
   app.emit("message_end", {
     message: app.assistant({ usage: { output: 8 }, durationMs: 400 }),
   });
-  assert.equal(app.status(), withStatus("⚡ Output speed: 20.0 tok/s | 🔢 Output tokens: 8 | ⏱ TTFT: 0.1s | 🛠 Generation time: 0.4s"));
+  assert.equal(app.status(), withStatus("⚡ Output speed: 20.0 tok/s | ↓ Output tokens: 8 | 🕒 TTFT: 0.1s | ⚙ Generation time: 0.4s"));
   assert.equal(app.intervals.size, 0);
   assert.equal(app.statuses.some(text => text === undefined), false);
 });
@@ -283,7 +283,7 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
 
   app.clock.set(1000);
   app.emit("message_end", { message: app.assistant({ usage: { output: 0 } }) });
-  assert.equal(app.status(), withStatus("⚡ Output speed: ~5.0 tok/s | 🔢 Output tokens: ~1 | ⏱ TTFT: 0.1s | 🛠 Generation time: 0.2s"));
+  assert.equal(app.status(), withStatus("⚡ Output speed: ~5.0 tok/s | ↓ Output tokens: ~1 | 🕒 TTFT: 0.1s | ⚙ Generation time: 0.2s"));
   assert.equal(app.intervals.size, 0);
   assert.equal(app.statuses.slice(0, -1).includes(undefined), false);
 

@@ -5,9 +5,9 @@ export const ICONS = {
   waiting: "⏳",
   live: "⚡",
   empty: "⚠",
-  tokens: "🔢",
-  ttft: "⏱",
-  generation: "🛠",
+  tokens: "↓",
+  ttft: "🕒",
+  generation: "⚙",
   tools: "🔧",
 };
 

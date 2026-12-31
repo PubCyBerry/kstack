@@ -58,7 +58,7 @@ has a readable label and an icon, and the status row stays present for the whole
 session so the footer height does not jump between turns. It makes no network
 requests: it reads only the deltas Pi already receives from the provider.
 
-- Icons mark each metric: `⚡` output speed, `🔢` output tokens, `⏱` TTFT, `🛠`
+- Icons mark each metric: `⚡` output speed, `↓` output tokens, `🕒` TTFT, `⚙`
   generation time, `🔧` tools, `○` ready, `⏳` waiting, and `⚠` empty response.
 - Before the first response the row reads `○ Output speed: no response yet`.
   When an assistant message starts it changes to `⏳ Output speed: waiting for
@@ -69,7 +69,7 @@ requests: it reads only the deltas Pi already receives from the provider.
   Live tokens are estimated from delta characters with Pi's `chars / 4`
   heuristic and marked with `~`.
 - When the assistant message ends, the row reads like `⚡ Output speed: 46.7
-  tok/s | 🔢 Output tokens: 373 | ⏱ TTFT: 1.2s | 🛠 Generation time: 8.0s`.
+  tok/s | ↓ Output tokens: 373 | 🕒 TTFT: 1.2s | ⚙ Generation time: 8.0s`.
   TTFT runs from `turn_start` to the first output delta. Generation time runs
   from the first delta to message end, so it excludes TTFT. Speed uses the
   provider-reported `usage.output` divided by generation time. If the provider
@@ -109,8 +109,8 @@ Example rows:
 ○ Output speed: no response yet | 🔧 Tools: none | Total tool calls: 0
 ⏳ Output speed: waiting for first token... | 🔧 Tools: read ×3, bash ×2 | Total tool calls: 5
 ⚡ Output speed: ~42.3 tok/s | 🔧 Tools: read ×3, bash ×2 | Total tool calls: 5
-⚡ Output speed: 46.7 tok/s | 🔢 Output tokens: 373 | ⏱ TTFT: 1.2s | 🛠 Generation time: 8.0s | 🔧 Tools: read ×3, bash ×2 | Total tool calls: 5
-⚡ Output speed: ~18.7 tok/s | 🔢 Output tokens: ~210 | ⏱ TTFT: 0.9s | 🛠 Generation time: 11.2s | 🔧 Tools: read ×3 | Total tool calls: 3
+⚡ Output speed: 46.7 tok/s | ↓ Output tokens: 373 | 🕒 TTFT: 1.2s | ⚙ Generation time: 8.0s | 🔧 Tools: read ×3, bash ×2 | Total tool calls: 5
+⚡ Output speed: ~18.7 tok/s | ↓ Output tokens: ~210 | 🕒 TTFT: 0.9s | ⚙ Generation time: 11.2s | 🔧 Tools: read ×3 | Total tool calls: 3
 ```
 
 ## Development
