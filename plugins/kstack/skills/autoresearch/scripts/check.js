@@ -51,11 +51,17 @@ function structure(d, sealed) {
 }
 // A static picture passes every other rule, so charts must answer the pointer and demos their controls.
 async function alive(d) {
-  const W = d.defaultView; let n = 0; const mo = new W.MutationObserver(l => n += l.length); mo.observe(d.body, { subtree: true, childList: true, attributes: true, characterData: true });
-  const look = e => [...e.querySelectorAll("canvas")].map(c => { try { return c.toDataURL(); } catch { return ""; } }).join(), changed = async (e, f, ms = 150) => { const a = look(e); n = 0; f(); await wait(ms); return n > 0 || look(e) !== a; };
-  const charts = [...d.querySelectorAll("[data-chart]")].filter(seen), demos = [...d.querySelectorAll("[data-demo]")].filter(seen); let any = await changed(d.body, () => {}, 300);
-  for (const c of charts) { if (any) break; const p = c.querySelector("[data-plot]") || c; p.scrollIntoView({ block: "center", behavior: "instant" }); await wait(80); const r = p.getBoundingClientRect();
-    any = await changed(c, () => { for (let i = 0; i < 24; i++) for (let j = 0; j < 12; j++) { const x = r.left + (i + .5) * r.width / 24, y = r.top + (j + .5) * r.height / 12, t = d.elementFromPoint(x, y); if (t && c.contains(t)) for (const k of ["pointerover", "pointerenter", "pointermove", "mouseover", "mouseenter", "mousemove"]) t.dispatchEvent(new W[k[0] === "p" ? "PointerEvent" : "MouseEvent"](k, { bubbles: !/enter/.test(k), clientX: x, clientY: y, view: W })); } }); }
+  const W = d.defaultView, hits = []; const mo = new W.MutationObserver(l => hits.push(...l.map(m => m.target).filter(t => !(t.closest ? t : t.parentElement)?.closest("nav")))); mo.observe(d.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  // A response is a DOM change, a repainted canvas, or a started animation inside "box", which must be still beforehand so that unrelated changes do not count. The table of contents follows scrolling, not the chart.
+  const look = e => [...e.querySelectorAll("canvas")].map(c => { try { return c.toDataURL(); } catch { return ""; } }).join(), runs = e => e.getAnimations({ subtree: true }).length, moved = (box, a) => hits.some(t => box.contains(t)) || look(box) !== a;
+  const quiet = async box => { for (let i = 0; i < 40; i++) { const a = look(box); hits.length = 0; await wait(150); if (!moved(box, a)) return true; } return false; };
+  const changed = async (box, act, ms = 150) => { if (!await quiet(box)) return false; const a = look(box), g = runs(box); hits.length = 0; act(); await wait(ms); return moved(box, a) || runs(box) > g; };
+  const point = (t, c, x, y) => { const send = (e, k, bubbles) => e.dispatchEvent(new W[k[0] === "p" ? "PointerEvent" : "MouseEvent"](k, { bubbles, clientX: x, clientY: y, view: W })); for (let e = t; e && c.contains(e); e = e.parentElement) for (const k of ["pointerenter", "mouseenter"]) send(e, k, false); for (const k of ["pointerover", "pointermove", "mouseover", "mousemove"]) send(t, k, true); };
+  const charts = [...d.querySelectorAll("[data-chart]")].filter(seen), demos = [...d.querySelectorAll("[data-demo]")].filter(seen); let any = false;
+  if (!await quiet(d.body)) { fail("M4", "all", "화면이 계속 바뀌어 조작에 반응하는지 확인할 수 없음. 동작 줄이기 설정(prefers-reduced-motion)에서는 자동 재생을 멈춰야 함"); mo.disconnect(); return; }
+  for (const c of charts) { if (any) break; const p = c.querySelector("[data-plot]") || c; p.scrollIntoView({ block: "center", behavior: "instant" }); await wait(80); const r = p.getBoundingClientRect(), at = [];
+    for (let i = 0; i < 24; i++) for (let j = 0; j < 12; j++) at.push([r.left + (i + .5) * r.width / 24, r.top + (j + .5) * r.height / 12]); for (const t of p.querySelectorAll("circle,rect,path,use,[tabindex]")) { const q = t.getBoundingClientRect(); at.push([q.left + q.width / 2, q.top + q.height / 2]); }
+    any = await changed(d.body, () => { for (const [x, y] of at) { const t = d.elementFromPoint(x, y); if (t && c.contains(t)) point(t, c, x, y); } }); }
   if (charts.length && !any) fail("M4", "all", "포인터에 반응해 값을 보여 주는 그래프가 없음");
   if (!demos.length && !(d.body.dataset.noDemo || "").trim()) fail("M7", "all", "실제 동작을 재생하는 요소(data-demo)가 없음");
   for (const m of demos) { if (m.querySelector("video")) continue; m.scrollIntoView({ block: "center", behavior: "instant" }); await wait(80); let ok = false;
