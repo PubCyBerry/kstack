@@ -1,0 +1,233 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createOutputMeter } from "../extensions/output-speed/meter.js";
+import { STATUS_KEY, formatDuration, formatRate, liveText, finalText, setupOutputSpeed } from "../extensions/output-speed/index.js";
+
+function createClock() {
+  let value = 0;
+  return { now: () => value, set: next => { value = next; } };
+}
+
+test("rolling window keeps recent deltas, slides out old ones and decays when idle", () => {
+  const clock = createClock();
+  const meter = createOutputMeter({ windowMs: 2000, now: clock.now });
+  meter.begin();
+  meter.addDelta(40, 1000);
+  assert.equal(meter.sample(1000).tps, 0);
+  assert.equal(meter.sample(1500).tps, 20);
+  assert.equal(meter.sample(2000).tps, 10);
+  meter.addDelta(40, 2500);
+  const sample = meter.sample(3000);
+  assert.equal(sample.tps, 5);
+  assert.equal(sample.tokens, 10);
+  assert.equal(sample.elapsedMs, 2000);
+  assert.equal(meter.sample(3500).tps, 5);
+  assert.equal(meter.sample(4500).tps, 0);
+  assert.equal(meter.sample(4500).tokens, 0);
+});
+
+test("begin resets the window and ignores non-positive deltas", () => {
+  const clock = createClock();
+  const meter = createOutputMeter({ windowMs: 1000, now: clock.now });
+  meter.begin();
+  meter.addDelta(100, 0);
+  meter.addDelta(0, 10);
+  meter.addDelta(-4, 20);
+  meter.begin();
+  assert.deepEqual(meter.sample(500), { tps: 0, tokens: 0, elapsedMs: 0, windowMs: 1000 });
+});
+
+test("finish prefers provider output tokens and measures from the first delta", () => {
+  const clock = createClock();
+  const meter = createOutputMeter({ now: clock.now });
+  meter.begin();
+  meter.addDelta(400, 1000);
+  const result = meter.finish({ tokens: 120, at: 3000, durationMs: 9000 });
+  assert.deepEqual(result, { tps: 60, tokens: 120, elapsedMs: 2000, estimated: false });
+});
+
+test("finish falls back to the streamed estimate and reports estimated", () => {
+  const clock = createClock();
+  const meter = createOutputMeter({ now: clock.now });
+  meter.begin();
+  meter.addDelta(41, 1000);
+  const result = meter.finish({ tokens: 0, at: 2000 });
+  assert.deepEqual(result, { tps: 11, tokens: 11, elapsedMs: 1000, estimated: true });
+});
+
+test("finish uses message duration when no deltas were streamed", () => {
+  const clock = createClock();
+  const meter = createOutputMeter({ now: clock.now });
+  meter.begin();
+  const result = meter.finish({ tokens: 50, at: 5000, durationMs: 2000 });
+  assert.deepEqual(result, { tps: 25, tokens: 50, elapsedMs: 2000, estimated: false });
+});
+
+test("finish returns null when there was no output", () => {
+  const clock = createClock();
+  const meter = createOutputMeter({ now: clock.now });
+  meter.begin();
+  assert.equal(meter.finish({ tokens: 0, at: 1000 }), null);
+  assert.equal(meter.finish({ tokens: 0, at: 1000, durationMs: 500 }), null);
+});
+
+test("formatters show estimated markers and readable durations", () => {
+  assert.equal(formatRate(0), "0.0");
+  assert.equal(formatRate(42.34), "42.3");
+  assert.equal(formatRate(142.6), "143");
+  assert.equal(formatDuration(400), "0.4s");
+  assert.equal(formatDuration(65_000), "1m 05s");
+  assert.equal(liveText({ tps: 42.34 }), "~42.3 tok/s");
+  assert.equal(liveText({ tps: 0 }), "0.0 tok/s");
+  assert.equal(finalText({ tps: 42.34, tokens: 512, elapsedMs: 11300, estimated: false }),
+    "42.3 tok/s | 512 tok | 11.3s");
+  assert.equal(finalText({ tps: 5, tokens: 1, elapsedMs: 200, estimated: true }),
+    "~5.0 tok/s | ~1 tok | 0.2s");
+});
+
+function setupExtension() {
+  const clock = createClock();
+  const handlers = {};
+  const statuses = [];
+  const intervals = new Map();
+  let nextId = 1;
+  const scheduler = {
+    setInterval(fn, ms) {
+      const id = nextId++;
+      intervals.set(id, { fn, ms, unref() {} });
+      return { id, unref() {} };
+    },
+    clearInterval(id) {
+      intervals.delete(id.id ?? id);
+    },
+  };
+  const pi = { on: (name, handler) => { handlers[name] = handler; } };
+  const ctx = {
+    hasUI: true,
+    ui: {
+      setStatus(key, text) {
+        if (key === STATUS_KEY) statuses.push(text);
+      },
+    },
+  };
+  setupOutputSpeed(pi, { now: clock.now, windowMs: 1000, refreshMs: 100, scheduler });
+  const tick = () => {
+    for (const { fn } of intervals.values()) fn();
+  };
+  const status = () => statuses.at(-1);
+  const emit = (name, event) => handlers[name](event, ctx);
+  const assistant = (extra = {}) => ({ role: "assistant", ...extra });
+  return { clock, handlers, statuses, intervals, tick, status, emit, assistant, ctx };
+}
+
+test("streams live estimates every refresh tick and finalizes with provider tokens", () => {
+  const app = setupExtension();
+  app.emit("session_start", { type: "session_start" });
+  app.statuses.length = 0;
+
+  app.emit("message_start", { message: app.assistant() });
+  app.clock.set(100);
+  app.emit("message_update", {
+    message: app.assistant(),
+    assistantMessageEvent: { type: "text_delta", delta: "hello world" },
+  });
+  assert.equal(app.intervals.size, 1);
+  assert.equal(app.status(), undefined);
+
+  app.clock.set(200);
+  app.tick();
+  assert.equal(app.status(), "~27.5 tok/s");
+
+  app.clock.set(300);
+  app.emit("message_update", {
+    message: app.assistant(),
+    assistantMessageEvent: { type: "thinking_delta", delta: "1234567890" },
+  });
+  app.clock.set(400);
+  app.tick();
+  assert.equal(app.status(), "~17.5 tok/s");
+  assert.equal(app.intervals.size, 1);
+
+  app.clock.set(500);
+  app.emit("message_end", {
+    message: app.assistant({ usage: { output: 8 }, durationMs: 400 }),
+  });
+  assert.equal(app.status(), "20.0 tok/s | 8 tok | 0.4s");
+  assert.equal(app.intervals.size, 0);
+});
+
+test("falls back to estimated totals, ignores other events and cleans up on shutdown", () => {
+  const app = setupExtension();
+  app.emit("session_start", { type: "session_start" });
+  app.statuses.length = 0;
+
+  app.emit("message_start", { message: { role: "user" } });
+  app.clock.set(600);
+  app.emit("message_update", {
+    message: app.assistant(),
+    assistantMessageEvent: { type: "text_delta", delta: "abcd" },
+  });
+  assert.equal(app.intervals.size, 1);
+  app.clock.set(700);
+  app.tick();
+  assert.equal(app.status(), "~10.0 tok/s");
+
+  app.emit("message_start", { message: app.assistant() });
+  assert.equal(app.status(), undefined);
+  assert.equal(app.intervals.size, 0);
+
+  app.clock.set(800);
+  app.emit("message_update", {
+    message: app.assistant(),
+    assistantMessageEvent: { type: "toolcall_delta", delta: "{}" },
+  });
+  app.clock.set(900);
+  app.tick();
+  assert.equal(app.status(), "~5.0 tok/s");
+  app.emit("message_end", { message: { role: "toolResult" } });
+  assert.equal(app.intervals.size, 1);
+
+  app.clock.set(1000);
+  app.emit("message_end", { message: app.assistant({ usage: { output: 0 } }) });
+  assert.equal(app.status(), "~5.0 tok/s | ~1 tok | 0.2s");
+  assert.equal(app.intervals.size, 0);
+
+  app.clock.set(1100);
+  app.emit("message_update", {
+    message: app.assistant(),
+    assistantMessageEvent: { type: "text_delta", delta: "x" },
+  });
+  assert.equal(app.intervals.size, 1);
+  app.emit("session_shutdown", { type: "session_shutdown" });
+  assert.equal(app.intervals.size, 0);
+  assert.equal(app.status(), undefined);
+});
+
+test("clears status for an empty response and skips rendering without UI", () => {
+  const app = setupExtension();
+  app.emit("session_start", { type: "session_start" });
+  app.statuses.length = 0;
+
+  app.emit("message_start", { message: app.assistant() });
+  app.emit("message_update", {
+    message: app.assistant(),
+    assistantMessageEvent: { type: "toolcall_start" },
+  });
+  assert.equal(app.intervals.size, 0);
+  app.emit("message_end", { message: app.assistant({ usage: { output: 0 } }) });
+  assert.equal(app.status(), undefined);
+  assert.equal(app.intervals.size, 0);
+
+  const handlers = {};
+  setupOutputSpeed({ on: (name, handler) => { handlers[name] = handler; } }, {
+    hasUI: false,
+    scheduler: { setInterval() { throw new Error("should not schedule"); }, clearInterval() {} },
+  });
+  const ctx = { hasUI: false, ui: { setStatus() { throw new Error("should not render"); } } };
+  handlers.message_start({ message: { role: "assistant" } }, ctx);
+  handlers.message_update({
+    message: { role: "assistant" },
+    assistantMessageEvent: { type: "text_delta", delta: "abc" },
+  }, ctx);
+  handlers.message_end({ message: { role: "assistant", usage: { output: 2 } } }, ctx);
+});

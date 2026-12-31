@@ -51,6 +51,44 @@ On the fourth, Pi is asked to stop the loop if every result in that batch
 requests termination. Different arguments, a different tool, a new user
 message or a new session reset the count.
 
+## output-speed
+
+Shows output token throughput in the footer status while an assistant message
+streams. It makes no network requests: it reads only the deltas Pi already
+receives from the provider.
+
+- Live status updates every 200ms while output is arriving. The value is the
+  estimated tokens in the last 2,000ms rolling window divided by the shorter of
+  2,000ms and the time since the first delta. A stalled stream decays to zero.
+  Live tokens are estimated from delta characters with Pi's `chars / 4`
+  heuristic and marked with `~`.
+- When the assistant message ends, the footer shows the provider-reported
+  `usage.output` divided by the time from the first delta to message end, so
+  time to first token is excluded. The row also shows total output tokens and
+  elapsed decode time. If the provider reported no token count, the estimate
+  is used and both token fields keep the `~` marker.
+- A new assistant message clears the old row. Session shutdown or reload stops
+  the refresh timer and clears the row. Print and JSON modes keep the extension
+  inactive because they have no live footer.
+- The timer exists only while a response is streaming, and each delta does only
+  a constant-size append. Window pruning and footer updates happen on the
+  200ms refresh tick instead of on every token, so streaming adds no per-token
+  UI render work.
+
+Start a temporary session with this checkout and ask for a long answer to see
+live updates, followed by the final summary in the footer:
+
+```bash
+pi -e ./pi/extensions/output-speed/index.js
+```
+
+Example final rows:
+
+```text
+42.3 tok/s | 512 tok | 11.3s
+~18.7 tok/s | ~210 tok | 11.2s
+```
+
 ## Development
 
 Each extension has its own directory under [extensions](extensions/).
@@ -59,7 +97,7 @@ Register its `index.js` in the root [package.json](../package.json) under
 [async-shell](extensions/async-shell/), and put tests in [tests](tests/).
 
 From the repository root, run the tests with Node.js 22.19 or newer.
-Start a temporary Pi session with this checkout to try all three extensions.
+Start a temporary Pi session with this checkout to try all extensions.
 
 ```bash
 node --test pi/tests/*.test.js
