@@ -6,6 +6,13 @@
 ### Features
 
 * **fluent-output:** 기존 글의 종결어미 유지와 `A가 아니라 B` 제한 규칙 추가 ([#18](https://github.com/PubCyBerry/kstack/issues/18)) ([71f1d97](https://github.com/PubCyBerry/kstack/commit/71f1d97d1585b544b9c8e82a67b885af2d1b4a7e))
+* **pi:** 비동기 Bash 실행과 도구 실행 통계, 반복 호출 차단 추가 ([#13](https://github.com/PubCyBerry/kstack/issues/13)) ([d771adf](https://github.com/PubCyBerry/kstack/commit/d771adf8f09215ad7ec5beea3a5be1ee3636139b))
+* **pi:** pi-hud 상태줄 extension 추가 ([#16](https://github.com/PubCyBerry/kstack/issues/16)) ([48b66c1](https://github.com/PubCyBerry/kstack/commit/48b66c16983858a4ef8dc3eb2a02f370f69ab87d))
+
+
+### Bug Fixes
+
+* **pi:** 기존 extension을 .ts로 전환해 /reload 반영 ([#17](https://github.com/PubCyBerry/kstack/issues/17)) ([c184e14](https://github.com/PubCyBerry/kstack/commit/c184e1465b33def963c653cf8eef9ea5cfeb1ecc))
 
 ## [0.4.0](https://github.com/PubCyBerry/kstack/compare/v0.3.0...v0.4.0) (2026-12-21)
 

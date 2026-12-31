@@ -8,12 +8,9 @@
 
 ## Releases
 
-release-please releases each package separately and opens a release PR when `main` has releasable commits. Merging that PR creates the tag and the GitHub release.
+The repository has one version. The Claude Code plugin and the Pi package share it, and a change to either one raises it. Tags use `vX.Y.Z`.
 
-| Path | Package | Tag | Version file |
-|---|---|---|---|
-| `plugins/kstack` | Claude Code plugin | `vX.Y.Z` | `plugins/kstack/.claude-plugin/plugin.json` |
-| `pi` | Pi package | `pi-vX.Y.Z` | `package.json` |
+release-please opens a release PR when `main` has releasable commits. Merging that PR updates the version in `plugins/kstack/.claude-plugin/plugin.json` and `package.json`, then creates the tag and the GitHub release.
 
+- Do not add a package to `release-please-config.json` or use a tag prefix such as `pi-`.
 - Do not edit version numbers, `CHANGELOG.md` or `.release-please-manifest.json` by hand, and do not create tags or releases by hand.
-- release-please assigns a commit to a package by the paths it changes. A commit that changes only the root `package.json` does not release the Pi package.
