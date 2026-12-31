@@ -7,7 +7,7 @@ export const ICONS = {
   empty: "⚠",
   tokens: "↓",
   ttft: "🕒",
-  generation: "⚙",
+  generation: "⌛",
   tools: "🔧",
 };
 
@@ -41,7 +41,7 @@ function isWideCodePoint(cp) {
 
 function codePointWidth(cp) {
   if (cp === 0x200d || cp === 0xfe0e || cp === 0xfe0f) return 0;
-  if (cp >= 0x1f000 || cp === 0x23f1 || cp === 0x23f3 || cp === 0x26a0 || cp === 0x26a1) return 2;
+  if (cp >= 0x1f000 || cp === 0x231b || cp === 0x23f1 || cp === 0x23f3 || cp === 0x26a0 || cp === 0x26a1) return 2;
   return isWideCodePoint(cp) ? 2 : 1;
 }
 
