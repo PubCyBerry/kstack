@@ -116,9 +116,12 @@ Example rows:
 ## Development
 
 Each extension has its own directory under [extensions](extensions/).
-Register its entry point (`index.ts` or `index.js`) in the root [package.json](../package.json) under
+Register its `index.ts` in the root [package.json](../package.json) under
 `pi.extensions`. Keep helpers beside the entry point, as in
 [async-shell](extensions/async-shell/), and put tests in [tests](tests/).
+All extensions in this package use `.ts` files so edits apply on `/reload`.
+Plain `.js` modules inside this `type: module` package stay cached by Node's
+ESM loader even after Pi clears its extension cache.
 
 From the repository root, run the tests with Node.js 22.19 or newer.
 Start a temporary Pi session with this checkout to try all extensions.
