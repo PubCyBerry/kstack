@@ -1,8 +1,8 @@
-import { DEFAULT_REFRESH_MS, DEFAULT_WINDOW_MS, createOutputMeter } from "./meter.js";
-import { addToolCount, countToolsFromEntries } from "./tools.js";
-import { renderStatusText } from "./layout.js";
+import { DEFAULT_REFRESH_MS, DEFAULT_WINDOW_MS, createOutputMeter } from "./meter.ts";
+import { addToolCount, countToolsFromEntries } from "./tools.ts";
+import { renderStatusText } from "./layout.ts";
 
-export { formatDuration, formatRate, renderStatusText } from "./layout.js";
+export { formatDuration, formatRate, renderStatusText } from "./layout.ts";
 
 export const STATUS_KEY = "kstack.output-speed";
 const DELTA_TYPES = new Set(["text_delta", "thinking_delta", "toolcall_delta"]);

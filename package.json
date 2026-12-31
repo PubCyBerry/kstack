@@ -10,7 +10,7 @@
       "./pi/extensions/async-shell/index.js",
       "./pi/extensions/tool-monitor/index.js",
       "./pi/extensions/loop-guard/index.js",
-      "./pi/extensions/output-speed/index.js"
+      "./pi/extensions/output-speed/index.ts"
     ]
   },
   "peerDependencies": {

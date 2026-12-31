@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createOutputMeter } from "../extensions/output-speed/meter.js";
-import { addToolCount, countToolsFromEntries, toolsText } from "../extensions/output-speed/tools.js";
-import { cellWidth, formatDuration, formatRate, renderStatusText } from "../extensions/output-speed/layout.js";
-import { STATUS_KEY, setupOutputSpeed } from "../extensions/output-speed/index.js";
+import { createOutputMeter } from "../extensions/output-speed/meter.ts";
+import { addToolCount, countToolsFromEntries, toolsText } from "../extensions/output-speed/tools.ts";
+import { cellWidth, formatDuration, formatRate, renderStatusText } from "../extensions/output-speed/layout.ts";
+import { STATUS_KEY, setupOutputSpeed } from "../extensions/output-speed/index.ts";
 
 const NO_TOOLS = "🔧 Tools: none | Total tool calls: 0";
 const withStatus = (base, tools = NO_TOOLS) => `${base} | ${tools}`;

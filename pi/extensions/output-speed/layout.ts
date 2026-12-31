@@ -1,4 +1,4 @@
-import { DEFAULT_MAX_VISIBLE_TOOLS, toolsText } from "./tools.js";
+import { DEFAULT_MAX_VISIBLE_TOOLS, toolsText } from "./tools.ts";
 
 export const ICONS = {
   ready: "○",
