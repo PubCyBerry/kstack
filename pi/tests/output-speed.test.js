@@ -87,13 +87,12 @@ test("formatters label every value and keep estimated markers", () => {
   assert.equal(formatRate(142.6), "143");
   assert.equal(formatDuration(400), "0.4s");
   assert.equal(formatDuration(65_000), "1m 05s");
-  assert.equal(liveText({ tps: 42.34 }), "Output speed: ~42.3 tok/s (2s rolling estimate)");
-  assert.equal(liveText({ tps: 0 }, 1000), "Output speed: 0.0 tok/s (1s rolling estimate)");
-  assert.equal(liveText({ tps: 10 }, 1500), "Output speed: ~10.0 tok/s (1.5s rolling estimate)");
+  assert.equal(liveText({ tps: 42.34 }), "Output speed: ~42.3 tok/s");
+  assert.equal(liveText({ tps: 0 }), "Output speed: 0.0 tok/s");
   assert.equal(finalText({ tps: 42.34, tokens: 512, elapsedMs: 11300, estimated: false }),
-    "Output speed: 42.3 tok/s | Output tokens: 512 | Decode time: 11.3s");
+    "Output speed: 42.3 tok/s | Output tokens: 512 | Generation time: 11.3s");
   assert.equal(finalText({ tps: 5, tokens: 1, elapsedMs: 200, estimated: true }),
-    "Output speed: ~5.0 tok/s | Output tokens: ~1 | Decode time: 0.2s (estimated)");
+    "Output speed: ~5.0 tok/s | Output tokens: ~1 | Generation time: 0.2s (estimated)");
 });
 
 function setupExtension() {
@@ -149,7 +148,7 @@ test("streams labeled live estimates every refresh tick and finalizes with provi
 
   app.clock.set(200);
   app.tick();
-  assert.equal(app.status(), "Output speed: ~27.5 tok/s (1s rolling estimate)");
+  assert.equal(app.status(), "Output speed: ~27.5 tok/s");
 
   app.clock.set(300);
   app.emit("message_update", {
@@ -158,14 +157,14 @@ test("streams labeled live estimates every refresh tick and finalizes with provi
   });
   app.clock.set(400);
   app.tick();
-  assert.equal(app.status(), "Output speed: ~17.5 tok/s (1s rolling estimate)");
+  assert.equal(app.status(), "Output speed: ~17.5 tok/s");
   assert.equal(app.intervals.size, 1);
 
   app.clock.set(500);
   app.emit("message_end", {
     message: app.assistant({ usage: { output: 8 }, durationMs: 400 }),
   });
-  assert.equal(app.status(), "Output speed: 20.0 tok/s | Output tokens: 8 | Decode time: 0.4s");
+  assert.equal(app.status(), "Output speed: 20.0 tok/s | Output tokens: 8 | Generation time: 0.4s");
   assert.equal(app.intervals.size, 0);
   assert.equal(app.statuses.some(text => text === undefined), false);
 });
@@ -184,7 +183,7 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
   assert.equal(app.intervals.size, 1);
   app.clock.set(700);
   app.tick();
-  assert.equal(app.status(), "Output speed: ~10.0 tok/s (1s rolling estimate)");
+  assert.equal(app.status(), "Output speed: ~10.0 tok/s");
 
   app.emit("message_start", { message: app.assistant() });
   assert.equal(app.status(), WAITING_TEXT);
@@ -197,13 +196,13 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
   });
   app.clock.set(900);
   app.tick();
-  assert.equal(app.status(), "Output speed: ~5.0 tok/s (1s rolling estimate)");
+  assert.equal(app.status(), "Output speed: ~5.0 tok/s");
   app.emit("message_end", { message: { role: "toolResult" } });
   assert.equal(app.intervals.size, 1);
 
   app.clock.set(1000);
   app.emit("message_end", { message: app.assistant({ usage: { output: 0 } }) });
-  assert.equal(app.status(), "Output speed: ~5.0 tok/s | Output tokens: ~1 | Decode time: 0.2s (estimated)");
+  assert.equal(app.status(), "Output speed: ~5.0 tok/s | Output tokens: ~1 | Generation time: 0.2s (estimated)");
   assert.equal(app.intervals.size, 0);
   assert.equal(app.statuses.slice(0, -1).includes(undefined), false);
 

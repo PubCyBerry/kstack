@@ -61,15 +61,15 @@ the deltas Pi already receives from the provider.
 - Before the first response the row reads `Output speed: no response yet`.
   When an assistant message starts it changes to `Output speed: waiting for
   first token...`, then updates every 200ms while output is arriving.
-- Live updates read like `Output speed: ~42.3 tok/s (2s rolling estimate)`.
-  The value is the estimated tokens in the last 2,000ms rolling window divided
-  by the shorter of 2,000ms and the time since the first delta. A stalled
-  stream decays to zero. Live tokens are estimated from delta characters with
-  Pi's `chars / 4` heuristic and marked with `~`.
+- Live updates read like `Output speed: ~42.3 tok/s`. The value is the
+  estimated tokens in the last 2,000ms rolling window divided by the shorter of
+  2,000ms and the time since the first delta. A stalled stream decays to zero.
+  Live tokens are estimated from delta characters with Pi's `chars / 4`
+  heuristic and marked with `~`.
 - When the assistant message ends, the row reads like `Output speed: 46.7 tok/s
-  | Output tokens: 373 | Decode time: 8.0s`. It uses the provider-reported
-  `usage.output` divided by the time from the first delta to message end, so
-  time to first token is excluded. If the provider reported no token count,
+  | Output tokens: 373 | Generation time: 8.0s`. Generation time runs from the
+  first delta to message end, so time to first token is excluded. Speed uses
+  the provider-reported `usage.output` divided by that generation time. If the provider reported no token count,
   the estimate is used and the row ends with `(estimated)`.
 - Empty or aborted responses without output show `Output speed: no output
   tokens` instead of clearing the row. A new assistant message changes the row
@@ -92,9 +92,9 @@ Example rows:
 
 ```text
 Output speed: waiting for first token...
-Output speed: ~42.3 tok/s (2s rolling estimate)
-Output speed: 46.7 tok/s | Output tokens: 373 | Decode time: 8.0s
-Output speed: ~18.7 tok/s | Output tokens: ~210 | Decode time: 11.2s (estimated)
+Output speed: ~42.3 tok/s
+Output speed: 46.7 tok/s | Output tokens: 373 | Generation time: 8.0s
+Output speed: ~18.7 tok/s | Output tokens: ~210 | Generation time: 11.2s (estimated)
 ```
 
 ## Development

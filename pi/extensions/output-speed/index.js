@@ -19,20 +19,15 @@ export function formatDuration(ms) {
   return `${minutes}m ${String(rest).padStart(2, "0")}s`;
 }
 
-function formatWindow(ms) {
-  const seconds = ms / 1000;
-  return Number.isInteger(seconds) ? `${seconds}s` : `${seconds.toFixed(1)}s`;
-}
-
-export function liveText(sample, windowMs = DEFAULT_WINDOW_MS) {
+export function liveText(sample) {
   const mark = sample.tps > 0 ? "~" : "";
-  return `Output speed: ${mark}${formatRate(sample.tps)} tok/s (${formatWindow(windowMs)} rolling estimate)`;
+  return `Output speed: ${mark}${formatRate(sample.tps)} tok/s`;
 }
 
 export function finalText(result) {
   const mark = result.estimated ? "~" : "";
   const estimated = result.estimated ? " (estimated)" : "";
-  return `Output speed: ${mark}${formatRate(result.tps)} tok/s | Output tokens: ${mark}${result.tokens} | Decode time: ${formatDuration(result.elapsedMs)}${estimated}`;
+  return `Output speed: ${mark}${formatRate(result.tps)} tok/s | Output tokens: ${mark}${result.tokens} | Generation time: ${formatDuration(result.elapsedMs)}${estimated}`;
 }
 
 export function setupOutputSpeed(pi, {
@@ -74,7 +69,7 @@ export function setupOutputSpeed(pi, {
         stopTimer();
         return;
       }
-      render(lastCtx, liveText(meter.sample(now()), windowMs));
+      render(lastCtx, liveText(meter.sample(now())));
     }, refreshMs);
     timer?.unref?.();
   }
