@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createOutputMeter } from "../extensions/output-speed/meter.js";
+import { addToolCount, countToolsFromEntries, toolsText } from "../extensions/output-speed/tools.js";
 import {
   NO_OUTPUT_TEXT,
   READY_TEXT,
@@ -12,6 +13,9 @@ import {
   liveText,
   setupOutputSpeed,
 } from "../extensions/output-speed/index.js";
+
+const NO_TOOLS = "Tools: none | Total tool calls: 0";
+const withStatus = (base, tools = NO_TOOLS) => `${base} | ${tools}`;
 
 function createClock() {
   let value = 0;
@@ -94,10 +98,33 @@ test("formatters label every value and keep estimated markers", () => {
   assert.equal(finalText({ tps: 42.34, tokens: 512, elapsedMs: 11300, estimated: false, ttftMs: 1200 }),
     "Output speed: 42.3 tok/s | Output tokens: 512 | TTFT: 1.2s | Generation time: 11.3s");
   assert.equal(finalText({ tps: 5, tokens: 1, elapsedMs: 200, estimated: true, ttftMs: 300 }),
-    "Output speed: ~5.0 tok/s | Output tokens: ~1 | TTFT: 0.3s | Generation time: 0.2s (estimated)");
+    "Output speed: ~5.0 tok/s | Output tokens: ~1 | TTFT: 0.3s | Generation time: 0.2s");
 });
 
-function setupExtension() {
+test("counts tools from branch entries and renders a bounded summary", () => {
+  const entries = [
+    { type: "message", message: { role: "toolResult", toolName: "read" } },
+    { type: "message", message: { role: "assistant" } },
+    { type: "custom_message", message: { role: "toolResult", toolName: "read" } },
+    { type: "message", message: { role: "toolResult", toolName: "bash" } },
+    { type: "message", message: { role: "toolResult", toolName: "read" } },
+  ];
+  const counts = countToolsFromEntries(entries);
+  assert.deepEqual([...counts], [["read", 2], ["bash", 1]]);
+  assert.equal(toolsText(counts), "Tools: read ×2, bash ×1 | Total tool calls: 3");
+
+  addToolCount(counts, "bash");
+  assert.equal(toolsText(counts), "Tools: read ×2, bash ×2 | Total tool calls: 4");
+
+  addToolCount(counts, "  edit\nfile ");
+  assert.equal(toolsText(counts), "Tools: read ×2, bash ×2, edit file ×1 | Total tool calls: 5");
+  assert.equal(toolsText(new Map()), NO_TOOLS);
+
+  const many = new Map([["a", 5], ["b", 4], ["c", 3], ["d", 2], ["e", 1]]);
+  assert.equal(toolsText(many), "Tools: a ×5, b ×4, c ×3, d ×2, +1 more | Total tool calls: 15");
+});
+
+function setupExtension(branchEntries = []) {
   const clock = createClock();
   const handlers = {};
   const statuses = [];
@@ -121,6 +148,9 @@ function setupExtension() {
         if (key === STATUS_KEY) statuses.push(text);
       },
     },
+    sessionManager: {
+      getBranch: () => branchEntries,
+    },
   };
   setupOutputSpeed(pi, { now: clock.now, windowMs: 1000, refreshMs: 100, scheduler });
   const tick = () => {
@@ -135,11 +165,11 @@ function setupExtension() {
 test("streams labeled live estimates every refresh tick and finalizes with provider tokens", () => {
   const app = setupExtension();
   app.emit("session_start", { type: "session_start" });
-  assert.equal(app.status(), READY_TEXT);
+  assert.equal(app.status(), withStatus(READY_TEXT));
 
   app.emit("turn_start", { type: "turn_start" });
   app.emit("message_start", { message: app.assistant() });
-  assert.equal(app.status(), WAITING_TEXT);
+  assert.equal(app.status(), withStatus(WAITING_TEXT));
 
   app.clock.set(100);
   app.emit("message_update", {
@@ -147,11 +177,11 @@ test("streams labeled live estimates every refresh tick and finalizes with provi
     assistantMessageEvent: { type: "text_delta", delta: "hello world" },
   });
   assert.equal(app.intervals.size, 1);
-  assert.equal(app.status(), WAITING_TEXT);
+  assert.equal(app.status(), withStatus(WAITING_TEXT));
 
   app.clock.set(200);
   app.tick();
-  assert.equal(app.status(), "Output speed: ~27.5 tok/s");
+  assert.equal(app.status(), withStatus("Output speed: ~27.5 tok/s"));
 
   app.clock.set(300);
   app.emit("message_update", {
@@ -160,14 +190,14 @@ test("streams labeled live estimates every refresh tick and finalizes with provi
   });
   app.clock.set(400);
   app.tick();
-  assert.equal(app.status(), "Output speed: ~17.5 tok/s");
+  assert.equal(app.status(), withStatus("Output speed: ~17.5 tok/s"));
   assert.equal(app.intervals.size, 1);
 
   app.clock.set(500);
   app.emit("message_end", {
     message: app.assistant({ usage: { output: 8 }, durationMs: 400 }),
   });
-  assert.equal(app.status(), "Output speed: 20.0 tok/s | Output tokens: 8 | TTFT: 0.1s | Generation time: 0.4s");
+  assert.equal(app.status(), withStatus("Output speed: 20.0 tok/s | Output tokens: 8 | TTFT: 0.1s | Generation time: 0.4s"));
   assert.equal(app.intervals.size, 0);
   assert.equal(app.statuses.some(text => text === undefined), false);
 });
@@ -176,7 +206,7 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
   const app = setupExtension();
   app.emit("session_start", { type: "session_start" });
   app.emit("message_start", { message: { role: "user" } });
-  assert.equal(app.status(), READY_TEXT);
+  assert.equal(app.status(), withStatus(READY_TEXT));
 
   app.clock.set(600);
   app.emit("turn_start", { type: "turn_start" });
@@ -187,12 +217,12 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
   assert.equal(app.intervals.size, 1);
   app.clock.set(700);
   app.tick();
-  assert.equal(app.status(), "Output speed: ~10.0 tok/s");
+  assert.equal(app.status(), withStatus("Output speed: ~10.0 tok/s"));
 
   app.clock.set(700);
   app.emit("turn_start", { type: "turn_start" });
   app.emit("message_start", { message: app.assistant() });
-  assert.equal(app.status(), WAITING_TEXT);
+  assert.equal(app.status(), withStatus(WAITING_TEXT));
   assert.equal(app.intervals.size, 0);
 
   app.clock.set(800);
@@ -202,13 +232,13 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
   });
   app.clock.set(900);
   app.tick();
-  assert.equal(app.status(), "Output speed: ~5.0 tok/s");
+  assert.equal(app.status(), withStatus("Output speed: ~5.0 tok/s"));
   app.emit("message_end", { message: { role: "toolResult" } });
   assert.equal(app.intervals.size, 1);
 
   app.clock.set(1000);
   app.emit("message_end", { message: app.assistant({ usage: { output: 0 } }) });
-  assert.equal(app.status(), "Output speed: ~5.0 tok/s | Output tokens: ~1 | TTFT: 0.1s | Generation time: 0.2s (estimated)");
+  assert.equal(app.status(), withStatus("Output speed: ~5.0 tok/s | Output tokens: ~1 | TTFT: 0.1s | Generation time: 0.2s"));
   assert.equal(app.intervals.size, 0);
   assert.equal(app.statuses.slice(0, -1).includes(undefined), false);
 
@@ -223,6 +253,34 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
   assert.equal(app.status(), undefined);
 });
 
+test("tracks tool usage and total calls across status states", () => {
+  const branch = [{ type: "message", message: { role: "toolResult", toolName: "grep" } }];
+  const app = setupExtension(branch);
+  app.emit("session_start", { type: "session_start" });
+  assert.equal(app.status(), withStatus(READY_TEXT, "Tools: grep ×1 | Total tool calls: 1"));
+
+  app.emit("turn_start", { type: "turn_start" });
+  app.emit("message_start", { message: app.assistant() });
+  assert.equal(app.status(), withStatus(WAITING_TEXT, "Tools: grep ×1 | Total tool calls: 1"));
+
+  app.emit("tool_execution_end", { toolName: "read" });
+  assert.equal(app.status(), withStatus(WAITING_TEXT, "Tools: grep ×1, read ×1 | Total tool calls: 2"));
+
+  app.emit("tool_execution_end", { toolName: "read" });
+  assert.equal(app.status(), withStatus(WAITING_TEXT, "Tools: read ×2, grep ×1 | Total tool calls: 3"));
+
+  app.emit("tool_execution_end", { toolName: "bash", parentToolCallId: "parent" });
+  assert.equal(app.status(), withStatus(WAITING_TEXT, "Tools: read ×2, grep ×1 | Total tool calls: 3"));
+
+  branch.push(
+    { type: "message", message: { role: "toolResult", toolName: "read" } },
+    { type: "message", message: { role: "toolResult", toolName: "read" } },
+    { type: "message", message: { role: "toolResult", toolName: "bash" } },
+  );
+  app.emit("session_tree", { type: "session_tree" });
+  assert.equal(app.status(), withStatus(WAITING_TEXT, "Tools: read ×2, grep ×1, bash ×1 | Total tool calls: 4"));
+});
+
 test("shows a labeled empty result instead of collapsing the footer row", () => {
   const app = setupExtension();
   app.emit("session_start", { type: "session_start" });
@@ -234,7 +292,7 @@ test("shows a labeled empty result instead of collapsing the footer row", () => 
   });
   assert.equal(app.intervals.size, 0);
   app.emit("message_end", { message: app.assistant({ usage: { output: 0 } }) });
-  assert.equal(app.status(), NO_OUTPUT_TEXT);
+  assert.equal(app.status(), withStatus(NO_OUTPUT_TEXT));
   assert.equal(app.intervals.size, 0);
   assert.equal(app.statuses.includes(undefined), false);
 

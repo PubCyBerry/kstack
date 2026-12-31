@@ -1,4 +1,5 @@
 import { DEFAULT_REFRESH_MS, DEFAULT_WINDOW_MS, createOutputMeter } from "./meter.js";
+import { addToolCount, countToolsFromEntries, toolsText } from "./tools.js";
 
 export const STATUS_KEY = "kstack.output-speed";
 export const READY_TEXT = "Output speed: no response yet";
@@ -26,9 +27,8 @@ export function liveText(sample) {
 
 export function finalText(result) {
   const mark = result.estimated ? "~" : "";
-  const estimated = result.estimated ? " (estimated)" : "";
   const ttft = Number.isFinite(result.ttftMs) ? ` | TTFT: ${formatDuration(result.ttftMs)}` : "";
-  return `Output speed: ${mark}${formatRate(result.tps)} tok/s | Output tokens: ${mark}${result.tokens}${ttft} | Generation time: ${formatDuration(result.elapsedMs)}${estimated}`;
+  return `Output speed: ${mark}${formatRate(result.tps)} tok/s | Output tokens: ${mark}${result.tokens}${ttft} | Generation time: ${formatDuration(result.elapsedMs)}`;
 }
 
 export function setupOutputSpeed(pi, {
@@ -46,16 +46,34 @@ export function setupOutputSpeed(pi, {
   let lastCtx = null;
   let lastRendered = undefined;
   let turnStartedAt = null;
+  let baseText = READY_TEXT;
+  let toolCounts = new Map();
 
   function canRender(ctx) {
     return ctx?.hasUI !== false && typeof ctx?.ui?.setStatus === "function";
   }
 
-  function render(ctx, text, force = false) {
+  function statusText() {
+    return `${baseText} | ${toolsText(toolCounts)}`;
+  }
+
+  function paint(ctx, force = false) {
     if (!canRender(ctx)) return;
+    const text = statusText();
     if (!force && text === lastRendered) return;
     lastRendered = text;
     ctx.ui.setStatus(STATUS_KEY, text);
+  }
+
+  function setBase(ctx, text, force = false) {
+    baseText = text;
+    paint(ctx, force);
+  }
+
+  function clearStatus(ctx) {
+    if (!canRender(ctx)) return;
+    lastRendered = undefined;
+    ctx.ui.setStatus(STATUS_KEY, undefined);
   }
 
   function stopTimer() {
@@ -71,7 +89,7 @@ export function setupOutputSpeed(pi, {
         stopTimer();
         return;
       }
-      render(lastCtx, liveText(meter.sample(now())));
+      setBase(lastCtx, liveText(meter.sample(now())));
     }, refreshMs);
     timer?.unref?.();
   }
@@ -86,14 +104,21 @@ export function setupOutputSpeed(pi, {
   pi.on("session_start", (_event, ctx) => {
     turnStartedAt = null;
     reset();
-    render(ctx, READY_TEXT, true);
+    toolCounts = countToolsFromEntries(ctx.sessionManager?.getBranch?.() ?? []);
+    setBase(ctx, READY_TEXT, true);
   });
 
   pi.on("session_shutdown", (_event, ctx) => {
     const target = ctx ?? lastCtx;
     turnStartedAt = null;
     reset();
-    render(target, undefined, true);
+    toolCounts = new Map();
+    clearStatus(target);
+  });
+
+  pi.on("session_tree", (_event, ctx) => {
+    toolCounts = countToolsFromEntries(ctx.sessionManager?.getBranch?.() ?? []);
+    paint(ctx ?? lastCtx);
   });
 
   pi.on("turn_start", () => {
@@ -107,7 +132,7 @@ export function setupOutputSpeed(pi, {
     turnStartedAt = null;
     active = true;
     lastCtx = ctx;
-    render(ctx, WAITING_TEXT);
+    setBase(ctx, WAITING_TEXT);
   });
 
   pi.on("message_update", (event, ctx) => {
@@ -137,8 +162,14 @@ export function setupOutputSpeed(pi, {
       at: now(),
       durationMs: message.durationMs,
     });
-    render(ctx ?? lastCtx, result ? finalText(result) : NO_OUTPUT_TEXT);
+    setBase(ctx ?? lastCtx, result ? finalText(result) : NO_OUTPUT_TEXT);
     lastCtx = null;
+  });
+
+  pi.on("tool_execution_end", (event, ctx) => {
+    if (event.parentToolCallId) return;
+    addToolCount(toolCounts, event.toolName);
+    paint(ctx ?? lastCtx);
   });
 }
 
