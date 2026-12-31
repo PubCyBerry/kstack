@@ -48,6 +48,7 @@ Global.
 
 ## References
 
-- [보고서 규칙](references/report-rules.md)
+- [문서 규칙과 예제](../write-document/SKILL.md)
+- [연구 보고서 규칙](references/report-rules.md)
 - [평가 설계](references/designing-evals.md)
 - [여러 에이전트로 진행](references/swarm.md)

@@ -360,7 +360,7 @@ gitGraph
 
 ![단일 지표 보고서와 다중 지표 보고서 견본](sample-report.png)
 
-| 순서 | 단일 지표 ([견본](../../plugins/kstack/skills/autoresearch/assets/examples/single.html)) | 다중 지표 ([견본](../../plugins/kstack/skills/autoresearch/assets/examples/pareto.html)) |
+| 순서 | 단일 지표 ([견본](../../plugins/kstack/skills/write-document/assets/examples/single.html)) | 다중 지표 ([견본](../../plugins/kstack/skills/write-document/assets/examples/pareto.html)) |
 | --- | --- | --- |
 | 1 | 연구 제목과 개조식 요약 | 연구 제목과 개조식 요약 |
 | 2 | Before/After 비교 | 대표 구성의 지표별 비교 |
@@ -433,7 +433,7 @@ Physical Intelligence의 [π1](https://www.pi.website/blog/pi1)과 [π0.7](https
 
 ### 6.4 생성과 검수
 
-레이아웃은 고정하지 않습니다. 견본은 취향을 보여 주는 예시이며, 에이전트는 [보고서 규칙](../../plugins/kstack/skills/autoresearch/references/report-rules.md)을 지키는 범위에서 내용에 맞게 구성합니다. 규칙은 사용자의 피드백을 Do/Don't로 정리한 것으로, 검사 방법에 따라 두 가지로 나뉩니다.
+레이아웃은 고정하지 않습니다. 견본은 취향을 보여 주는 예시이며, 에이전트는 [write-document의 규칙](../../plugins/kstack/skills/write-document/SKILL.md)과 [연구 보고서 규칙](../../plugins/kstack/skills/autoresearch/references/report-rules.md)을 지키는 범위에서 내용에 맞게 구성합니다. 규칙은 사용자의 피드백을 Do/Don't로 정리한 것으로, 검사 방법에 따라 두 가지로 나뉩니다.
 
 | 검사 | 담당 | 대상 |
 | --- | --- | --- |
@@ -459,11 +459,12 @@ Physical Intelligence의 [π1](https://www.pi.website/blog/pi1)과 [π0.7](https
 ```text
 plugins/kstack/
 ├── hooks/hooks.json                  guard와 승인 hook 등록
+├── skills/write-document/            사람이 읽는 문서의 규칙과 예제, 보고서 견본 두 개
 └── skills/autoresearch/
     ├── SKILL.md                      루프 절차
     ├── references/
     │   ├── designing-evals.md        과제별 지표, 입력, 측정 스크립트
-    │   ├── report-rules.md           보고서 Do/Don't와 검수 순서
+    │   ├── report-rules.md           연구 보고서 전용 규칙과 검수 순서
     │   ├── drawing-figures.md        그림, 사진, 동영상
     │   └── swarm.md                  병렬 진행 절차
     ├── scripts/                      파일마다 .sh와 .ps1 제공
@@ -473,7 +474,6 @@ plugins/kstack/
     │   └── stats.awk, fields.awk     통계와 판정, hook 입력 해석
     ├── assets/
     │   ├── contract/, contract-ps1/  계약서와 평가 코드 서식
-    │   ├── examples/                 보고서 견본 두 개
     │   └── progress.html             진행 보고서
     ├── evals/evals.json
     └── tests/

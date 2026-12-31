@@ -1,5 +1,5 @@
 // Layout-independent report checks. Runs inside a headless browser page; check-report.sh and .ps1 build that page.
-// Each finding is "<rule> <width> <message>". Rules are listed in references/report-rules.md.
+// Each finding is "<rule> <width> <message>". Rules are listed in ../../write-document/SKILL.md and references/report-rules.md.
 const WIDTHS = [1440, 1000, 390], HTML = document.getElementById("report").textContent.replace(/<\\\/script/g, "</script"), wait = ms => new Promise(r => setTimeout(r, ms)), found = new Set();
 const fail = (rule, where, msg) => found.add(`${rule} ${where} ${msg}`.replace(/\s+/g, " ").slice(0, 220));
 let shown = new WeakMap(), sized = new WeakMap(), sideways = new WeakMap(); // caches, reset for every width

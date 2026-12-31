@@ -18,5 +18,5 @@ has "script error" "$o" "스크립트 오류"; [ $FAILS = 0 ] || echo "$o"
 sed 's/"id":3/"id":4/' d.json > e.json; has "edited data" "$(script check-report good.html --data e.json 2>&1)" "C7 all"
 sed "s/95% 신뢰구간/오차 막대/g" good.html > nociv.html; has "unlabelled error bar" "$(script check-report nociv.html --data d.json 2>&1)" "G4 all"
 rv() { script check-report --review r.md good.html 2>&1; }; echo "x" > r.md; has "review of another version refused" "$(rv)" "현재 보고서의 것이 아닙니다"
-{ git hash-object good.html; grep -E '^\| [A-Z][0-9]+ .*검수' "$SK/references/report-rules.md" | cut -d' ' -f2 | sed 's/$/: 통과/'; } > r.md; has "complete review" "$(rv)" "검수 통과"; sed -i 's/^G5: 통과/G5: 위반: 첫 화면/' r.md; has "open violation" "$(rv)" "G5: 위반"
+{ git hash-object good.html; grep -hE '^\| [A-Z][0-9]+ ' "$SK/../write-document/SKILL.md" "$SK/references/report-rules.md" | cut -d' ' -f2 | sed 's/$/: 통과/'; } > r.md; has "complete review" "$(rv)" "검수 통과"; sed -i 's/^G5: 통과/G5: 위반: 첫 화면/' r.md; has "open violation" "$(rv)" "G5: 위반"
 finish_tests

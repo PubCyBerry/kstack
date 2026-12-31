@@ -31,4 +31,4 @@
 
 ## 견본 활용
 
-`assets/examples/single.html`은 단일 지표, `pareto.html`은 다중 지표의 견본이다. 파일이 크므로 전체를 읽지 말고, `check-report.sh <견본> --shots <폴더>`로 화면을 캡처해서 본다. 필요한 부분의 코드만 검색해서 가져온다. 견본의 수치는 모두 가상이다.
+`write-document` skill의 `assets/examples/single.html`은 단일 지표, `pareto.html`은 다중 지표의 견본이다. 파일이 크므로 전체를 읽지 말고, `check-report.sh <견본> --shots <폴더>`로 화면을 캡처해서 본다. 필요한 부분의 코드만 검색해서 가져온다. 견본의 수치는 모두 가상이다.
