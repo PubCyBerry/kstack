@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Checks a report against the write-document skill and references/report-rules.md in a headless browser. Needs Chrome, Edge, or Chromium only.
+# Checks a report against the research-report rules of write-document and references/report-rules.md in a headless browser. Needs Chrome, Edge, or Chromium only.
 # Usage: check-report.sh <report.html> [--data <data.json>] [--shots <dir>]
 #        check-report.sh --review <review.md> <report.html>
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && { pwd -W 2>/dev/null || pwd; })"; die() { echo "check-report: $*" >&2; exit 1; }
 if [ "${1:-}" = --review ]; then
   [ -f "$2" ] || die "검수 기록이 없습니다: $2"; grep -q "$(git hash-object "$3")" "$2" || die "검수 기록이 현재 보고서의 것이 아닙니다. 첫 줄에 보고서의 hash $(git hash-object "$3")를 적으십시오."
-  common="$here/../../write-document/SKILL.md"; [ -f "$common" ] || die "write-document skill이 필요합니다: $common"
+  common="$here/../../write-document/references/research-report.md"; [ -f "$common" ] || die "write-document skill이 필요합니다: $common"
   n=0; for r in $({ grep -E '^\| [A-Z][0-9]+ ' "$common"; grep -E '^\| [A-Z][0-9]+ .*검수' "$here/../references/report-rules.md"; } | cut -d' ' -f2); do grep -Eq "^[-|* ]*${r}[ :|]+통과" "$2" || { echo "$(grep -E "^[-|* ]*${r}[ :|]" "$2" | head -1 | sed 's/^$/없음/' | grep . || echo "$r 판정 없음")"; n=$((n + 1)); }; done
   [ $n = 0 ] || die "검수에서 해결되지 않은 항목 $n개"; echo "검수 통과"; exit 0
 fi

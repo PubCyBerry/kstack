@@ -2,7 +2,7 @@
 . "$PSScriptRoot/common.ps1"; function Die($m) { [Console]::Error.WriteLine("check-report: $m"); exit 1 }; function Say($m) { [Console]::Out.WriteLine($m) }
 if ($args[0] -eq '--review') {
   $r = $args[1]; $h = & git hash-object $args[2]; if (-not (Test-Path $r)) { Die "검수 기록이 없습니다: $r" }; $t = Read-Text $r; if (-not $t.Contains($h)) { Die "검수 기록이 현재 보고서의 것이 아닙니다. 첫 줄에 보고서의 hash $($h)를 적으십시오." }
-  $common = "$PSScriptRoot/../../write-document/SKILL.md"; if (-not (Test-Path $common)) { Die "write-document skill이 필요합니다: $common" }
+  $common = "$PSScriptRoot/../../write-document/references/research-report.md"; if (-not (Test-Path $common)) { Die "write-document skill이 필요합니다: $common" }
   $keys = @(Read-Rows $common | ForEach-Object { if ($_ -cmatch '^\| ([A-Z]\d+) ') { $Matches[1] } }) + @(Read-Rows "$PSScriptRoot/../references/report-rules.md" | ForEach-Object { if ($_ -cmatch '^\| ([A-Z]\d+) .*검수') { $Matches[1] } })
   $n = 0; foreach ($k in $keys) { if ($t -cmatch "(?m)^[-|* ]*$k[ :|]+통과") { continue }; $n++; if ($t -cmatch "(?m)^[-|* ]*$k[ :|].*$") { Say $Matches[0] } else { Say "$k 판정 없음" } }
   if ($n) { Die "검수에서 해결되지 않은 항목 $($n)개" }; Say '검수 통과'; exit 0
