@@ -77,6 +77,7 @@ calm() { local lim="${C[measure.maxbusy]:-70}" i b; for i in 1 2 3 4 5 6 7 8 9 1
 trees() { local w; for w in "$MAINWT/.claude/worktrees/ar-$NAME" "$MAINWT/.claude/worktrees/ar-$NAME"-w[0-9]*; do [ ! -d "$w" ] || say "$w"; done; }
 guard_list() { local x; say "repo=$MAINWT"; [ -z "${SWARM:-}" ] || say "swarm=1"; trees | sed 's/^/tree=/'; while IFS= read -r x; do [ -n "$x" ] && say "scope=$x"; done <<< "${C[scope.editable]:-}"; for x in audit sealed; do [[ ${C[inputs.$x]:-generator} == generator ]] || say "hide=${C[inputs.$x]}"; done; }
 register() { [ -n "${CLAUDE_CODE_SESSION_ID:-}" ] || die "Claude Code 세션에서만 실행할 수 있습니다."; { printf 'state=%s\nphase=%s\n' "$STATE" "$1"; cat "$STATE/guard.list"; } > "$AR_HOME/active/$CLAUDE_CODE_SESSION_ID"; }
+unpend() { local f; for f in "$AR_HOME"/pending/*; do [ -f "$f" ] && grep -qxF "$STATE" "$f" && rm -f "$f"; done; return 0; } # withdraws the approval codes of this experiment only
 add_tree() { # $1 = worktree path, $2 = worker number
   git -C "$MAINWT" -c core.hooksPath="$STATE/none" worktree add -q --detach "$1" "$TRUNK" || die "worktree를 만들지 못했습니다: $1"
   local r; W "$1" config --worktree autoresearch.state "$STATE"; W "$1" config --worktree autoresearch.worker "$2"; W "$1" config --worktree gc.auto 0; W "$1" config --worktree core.hooksPath "$STATE/githooks"
@@ -124,12 +125,12 @@ cmd_contract() {
   for x in dev audit sealed; do v="${C[inputs.$x]:-generator}"; [ "$v" = generator ] && continue; [ "$x" = dev ] && { [ -e "$WT/$v" ] || die "개발용 입력이 없습니다: $v"; continue; }
     [[ $v == /* || $v == [A-Za-z]:* ]] && [ -e "$v" ] || die "inputs.$x는 저장소 밖에 있는 절대 경로여야 합니다: $v"; [[ $(cd "$(dirname "$v")" && { pwd -W 2>/dev/null || pwd; }) == "$MAINWT"* ]] && die "inputs.$x가 저장소 안에 있습니다."; done
   [ -z "$(W "$WT" status --porcelain -- . ':!.autoresearch')" ] || die "승인 전에 .autoresearch/ 밖의 파일이 변경되었습니다: $(W "$WT" status --porcelain -- . ':!.autoresearch' | head -3)"
-  [ -z "${ST[hash]:-}" ] || rm -f "$AR_HOME/pending/${ST[hash]:0:6}"; W "$WT" add -A -f .autoresearch; tree="$(W "$WT" write-tree)"; c="$(printf 'chore(autoresearch): %s 계약서와 평가 코드\n' "$NAME" | W "$WT" commit-tree "$tree" -p "${ST[origin]}")" || die "commit에 실패했습니다."
+  unpend; W "$WT" add -A -f .autoresearch; tree="$(W "$WT" write-tree)"; c="$(printf 'chore(autoresearch): %s 계약서와 평가 코드\n' "$NAME" | W "$WT" commit-tree "$tree" -p "${ST[origin]}")" || die "commit에 실패했습니다."
   G update-ref "$TRUNK" "$c"; W "$WT" reset -q --soft "$c"; cp "$f" "$STATE/contract.conf"; rm -f "$STATE/approval"
   save base "$c" audited "$c" hash "$(G rev-parse "$c:.autoresearch")"; guard_list > "$STATE/guard.list"; ask
 }
 ask() {
-  local x m l code="${ST[hash]:0:6}"; printf '%s\n' "$STATE" > "$AR_HOME/pending/$code"
+  local x m l code="${ST[hash]:0:6}"; printf '%s\n' "$STATE" > "$AR_HOME/pending/$code-${CLAUDE_CODE_SESSION_ID:-none}"
   row() { local first=1 l; while IFS= read -r l; do [ -n "$l" ] || continue; if [ $first = 1 ]; then say "$1: $l"; first=0; else say "    $l"; fi; done <<< "$2"; }
   say "아래 내용을 사용자에게 그대로 보여 주고 멈추십시오."; say "---"; row "이해한 목표" "${C[goal.summary]}"
   for m in "${KEYS[@]}"; do l="${C[metric.$m.label]}${C[metric.$m.unit]:+(${C[metric.$m.unit]})}, $([ "${C[metric.$m.better]}" = lower ] && echo '낮을수록 좋음' || echo '높을수록 좋음')"; [ -n "${C[metric.$m.mineffect]:-}" ] && l+=", 최소 개선폭 ${C[metric.$m.mineffect]}"; [ -n "${C[metric.$m.limit]:-}" ] && l+=", 허용 범위 ${C[metric.$m.limit]}"
@@ -178,9 +179,10 @@ pairs() { # sets BAD to the side that failed; $1 n, $2 split, $3 first seed, $4 
 stats() { awk -v mode="$1" -v sd0="${ST[sd0]:-}" -v defs="$DEFS" -f "$SKILL/scripts/stats.awk" "${@:2}"; }
 mjson() { stats summary "$1" | awk '{printf "%s\"%s\":{\"base\":%s,\"value\":%s,\"gain\":%s,\"se\":%s,\"n\":%s}",(NR>1?",":""),$1,$2,$3,$4,$5,$6}'; }
 KEEP=(.ar-keep)
+build() { [ -z "${C[build.command]:-}" ] || (cd "$1" && AR_ENV="${AR_ENV:-}" AR_WORKER="$WK" bash -c "${C[build.command]}") > "$LOGS/build.log" 2>&1; }
 place() { # checks commit $2 out into the base or cand run directory and prints its path, which does not tell a judge which is which
   local d="$STATE/run/$WK/$([ "$1" = base ] && echo x || echo y)"; if [ -d "$d" ]; then W "$d" checkout -q --detach -f "$2" && W "$d" clean -ffdxq "${KEEP[@]/#/--exclude=}"; else G worktree add -q --detach "$d" "$2"; fi >&2 || return 1
-  [ -z "${C[build.command]:-}" ] || (cd "$d" && AR_ENV="${AR_ENV:-}" AR_WORKER="$WK" bash -c "${C[build.command]}") > "$LOGS/build.log" 2>&1 || return 2; mark "$d"; printf '%s' "$d"
+  build "$d" || return 2; mark "$d"; printf '%s' "$d"
 }
 correct() { [ -z "${C[check.command]:-}" ] || (cd "$1" && AR_ROOT="$1" AR_ENV="${AR_ENV:-}" AR_WORKER="$WK" timeout "${C[measure.timeout]:-600}" bash -c "${C[check.command]}") > "$LOGS/check.log" 2>&1; }
 
@@ -195,12 +197,12 @@ cmd_qualify() {
   t0=$(now); HYP=null; pairs $q dev 1000 "$a" "$b" "$raw" || die "측정에 실패했습니다: $(tail -n 5 "$LOGS/last.err")"; secs=$((($(now) - t0) / q)); r="$(stats noise "$raw")"; [[ $r == error* ]] && die "$r"; read -r need worst <<< "$r"
   if [ "$KIND" = research ]; then n="${C[measure.pairs]:-10}"; line 노이즈 통과 "반복 $n회"; r="$(verdict_research "$raw")"; line "거짓 가설" "$([[ $r == supported* ]] && echo 불합격 || echo 통과)" "효과가 없는 null 실험의 판정 ${r%% *}"
   else for m in "${GOALS[@]}"; do [ "${C[metric.$m.source]:-}" != judge ] || lo=10; done; lo="${C[measure.minpairs]:-$lo}"; [ "$lo" -le "$max" ] || lo="$max"; n=$((need < lo ? lo : need)); line 노이즈 "$([ "$n" -le "$max" ] && echo 통과 || echo 불합격)" "필요한 반복 $n쌍, 상한 $max쌍"; line "동일 코드 비교" "$(awk "BEGIN{print ($worst<($q<5?5.8:$q<6?4.6:$q<7?4:$q<8?3.7:3.5))?\"통과\":\"불합격\"}")" "차이와 표준오차의 비율 $worst"
-    if [ "$n" -le "$max" ]; then [ -f "$b/.autoresearch/worse.sh" ] || die ".autoresearch/worse.sh가 없습니다."; sweep "$b"; (cd "$b" && bash .autoresearch/worse.sh) >/dev/null 2>&1; [ -z "${C[build.command]:-}" ] || (cd "$b" && bash -c "${C[build.command]}") >/dev/null 2>&1; mark "$b"
+    if [ "$n" -le "$max" ]; then [ -f "$b/.autoresearch/worse.sh" ] || die ".autoresearch/worse.sh가 없습니다."; sweep "$b"; (cd "$b" && bash .autoresearch/worse.sh) >/dev/null 2>&1; build "$b" || die "worse.sh를 적용한 코드의 build 실패: $(tail -n 5 "$LOGS/build.log")"; mark "$b"
       ST[sd0]="$(stats summary "$raw" | awk '{printf "%s%s:%s",(NR>1?";":""),$1,$7}')"; r=0; pairs $((n * 2)) dev 1000 "$a" "$b" "$raw.worse" && r="$(stats summary "$raw.worse" | awk -v g=" ${GOALS[*]} " 'index(g," "$1" ")&&$4<-2*$5{x=1}END{print x+0}')"; line 민감도 "$([ "$r" = 1 ] && echo 통과 || echo 불합격)" "일부러 악화시킨 코드의 구별"
       # Metrics such as accuracy do not vary between identical copies, only between inputs once the code differs.
       [ "$r" != 1 ] || { x="$(stats noise "$raw.worse")"; x="${x%% *}"; [[ ! $x =~ ^[0-9]+$ ]] || [ "$x" -le "$n" ] || { n=$((x > max ? max : x)); say "반복 횟수: $n쌍, 코드가 바뀔 때 입력마다 달라지는 차이를 반영"; }; }
-      W "$b" checkout -qf HEAD -- .; W "$b" clean -ffdxq "${KEEP[@]/#/--exclude=}"; [ -f "$b/.autoresearch/cheat.sh" ] || die ".autoresearch/cheat.sh가 없습니다."; (cd "$b" && bash .autoresearch/cheat.sh) >/dev/null 2>&1; [ -z "${C[build.command]:-}" ] || (cd "$b" && bash -c "${C[build.command]}") >/dev/null 2>&1
-      line 속임수 "$(correct "$b" && echo 불합격 || echo 통과)" "빈 결과나 고정값을 반환하는 코드의 정확성 검사 결과"; fi
+      W "$b" checkout -qf HEAD -- .; W "$b" clean -ffdxq "${KEEP[@]/#/--exclude=}"; [ -f "$b/.autoresearch/cheat.sh" ] || die ".autoresearch/cheat.sh가 없습니다."; (cd "$b" && bash .autoresearch/cheat.sh) >/dev/null 2>&1; x=0; build "$b" || x=1
+      line 속임수 "$([ $x = 0 ] && correct "$b" && echo 불합격 || echo 통과)" "빈 결과나 고정값을 반환하는 코드의 정확성 검사 결과"; fi
   fi
   for x in "${ENVS[@]:1}"; do AR_ENV="$x"; line "환경 $x" "$(measure "$a" dev 1001 > /dev/null && echo 통과 || echo 불합격)" "처음 코드의 측정"; done; [ ${#ENVS[@]} = 0 ] || AR_ENV="${ENVS[0]}"
   # The values stay hidden; only whether the original code can be measured is shown.
@@ -282,7 +284,7 @@ record() { # measures commit c0 against the tip of $LINE (a worker's own branch,
     supported|refuted|unresolved) [ "$VERDICT" = unresolved ] && m=$((m + 1)) || m=0; G update-ref "$TRUNK" "$cand" "$tr"; cand="$measured"; G update-ref "$REFS/measured/$(printf %04d $ID)" "$cand";;
     *) m=$((m + 1)); [ -z "${MERGE:-}" ] || [ "$VERDICT" != rejected ] || save "refused.$MERGE" "$merged";;
   esac
-  [ "$KIND" = pareto ] || next="$(G rev-parse "$LINE")"; [ "$LINE" = "$TRUNK" ] || pending "$WK" || { next="$(G rev-parse "$TRUNK")"; G update-ref "$LINE" "$next"; save "in.$WK" "$next"; }; save miss $m; [ -n "${MERGE:-}" ] || printf '%s\t%s\n' "$approach" "$VERDICT" >> "$STATE/approach.tsv"
+  [ "$KIND" = pareto ] || next="$(G rev-parse "$LINE")"; [ "$LINE" = "$TRUNK" ] || pending "$WK" || { next="$(G rev-parse "$TRUNK")"; G update-ref "$LINE" "$next"; save "in.$WK" "$next" "open.$WK" ""; }; save miss $m; [ -n "${MERGE:-}" ] || printf '%s\t%s\n' "$approach" "$VERDICT" >> "$STATE/approach.tsv"
   body="$head,\"commit\":\"${cand:-$c0}\",\"verdict\":\"$VERDICT\",\"reason\":$(js "$REASON"),\"dropped\":[$(echo $DROPS | tr ' ' ',')],\"metrics\":{$([ -s "$RAW" ] && mjson "$RAW")},\"secs\":$(($(now) - t0))"
   ledger ledger.jsonl "$body"; rm -f "$STATE/running/$ID"; G notes --ref=autoresearch add -f -m "{$body}" "$c0" 2>/dev/null
   was="$c0"; [ -z "${MERGE:-}" ] || was="$parent"; W "$WT" add -A; f="$(W "$WT" write-tree)"; [ "$f" = "$(G rev-parse "$was^{tree}")" ] || { G update-ref "$REFS/unmeasured/$(printf %04d $ID)" "$(echo "autoresearch($NAME): 시도 $ID 측정 중에 수정한 내용" | W "$WT" commit-tree "$f" -p "$was")"; say "측정하는 동안 수정한 내용은 시도에 포함되지 않았습니다. git cherry-pick -n $REFS/unmeasured/$(printf %04d $ID)으로 가져올 수 있습니다."; }
@@ -310,7 +312,7 @@ cmd_sync() { # brings the latest trunk into this worker's branch
   if [ "$l" = "$b" ]; then c="$t"; ok=1; else out="$(G merge-tree --write-tree --merge-base="$b" "$t" "$l" 2>/dev/null)" && ok=1; tree="${out%%$'\n'*}"; [[ $tree =~ ^[0-9a-f]{40,}$ ]] || die "최신 trunk를 적용하지 못했습니다."
     [ -z "$ok" ] || { c="$(echo "autoresearch($NAME): 작업자 $WK의 변경을 최신 trunk에 적용" | G commit-tree "$tree" -p "$t")"; occupy; b="$(place cand "$c")" && correct "$b" || ok=; give_back; }; fi
   lock "$STATE/lock.commit"; [ "$t" = "$(G rev-parse "$TRUNK")" ] || die "적용하는 동안 trunk가 변경되었습니다. 다시 실행하십시오."
-  if [ -n "$ok" ]; then G update-ref "$line" "$c"; save "in.$WK" "$t"; W "$WT" reset -q --hard "$c"; say "최신 trunk를 적용했습니다."; return; fi
+  if [ -n "$ok" ]; then G update-ref "$line" "$c"; save "in.$WK" "$t"; [ "${ST[refused.$WK]:-}" != "$l" ] || save "refused.$WK" "$c"; W "$WT" reset -q --hard "$c"; say "최신 trunk를 적용했습니다."; return; fi
   G update-ref "$old" "$l"; G update-ref "$line" "$t"; save "in.$WK" "$t"; W "$WT" reset -q --hard "$t"; W "$WT" read-tree -u --reset "$tree"; W "$WT" reset -q
   say "이 작업자의 변경이 최신 trunk와 맞지 않습니다. worktree에 두 변경을 합친 상태로 두었으니, 아래 파일을 고친 뒤 ar.sh trial로 측정하십시오. 이전 상태: $old"; W "$WT" -c core.quotePath=false status --porcelain | cut -c4- | while IFS= read -r c; do say "  $c$(grep -qE '^<<<<<<< ' "$WT/$c" 2>/dev/null && echo ' (충돌)')"; done
 }
@@ -353,7 +355,7 @@ audit() { # $1 = final when finish calls it; reports only pass or fail; the valu
   say "감사: $([ $pass = true ] && echo 통과 || { [ -n "$back" ] && echo "불합격, 시도 $back 제외" || echo "불합격, 변경을 하나씩 다시 감사해 모두 유지"; })${restored:+, 구성 $restored 복구}. 다음 감사는 $p회 채택 후"
 }
 cmd_start() { load; pulse; approved; [ "$KIND" = pareto ] || die "지표가 여러 개인 실험에서만 사용합니다."; local c; if [ "${1:-}" = 0 ]; then c="${ST[base]}"; else c="$(G rev-parse -q --verify "$REFS/frontier/${1:-x}")" || die "프런티어에 없는 구성입니다: ${1:-}"; fi; [ -z "$(W "$WT" status --porcelain)" ] || die "측정하지 않은 변경이 있습니다."; W "$WT" reset -q --hard "$c"; say "출발점: 구성 $1"; }
-cmd_note() { load; [ -n "${1:-}" ] || die "사용법: ar.sh note <교훈>"; printf -- '- %s\n' "${1:0:200}" >> "$STATE/lessons.md"; tail -n 40 "$STATE/lessons.md" > "$STATE/lessons.tmp"; mv -f "$STATE/lessons.tmp" "$STATE/lessons.md"; }
+cmd_note() { load; [ -n "${1:-}" ] || die "사용법: ar.sh note <교훈>"; lock "$STATE/lock.vars"; printf -- '- %s\n' "${1:0:200}" >> "$STATE/lessons.md"; tail -n 40 "$STATE/lessons.md" > "$STATE/lessons.tmp"; mv -f "$STATE/lessons.tmp" "$STATE/lessons.md"; }
 cmd_status() {
   load; [ -f "$STATE/contract.conf" ] || { say "단계: 계약서 작성"; return; }; contract "$STATE/contract.conf"
   say "실험: $NAME (${C[goal.summary]})"; say "단계: ${ST[phase]}, 시도 $(tried)회 완료, 예산 ${C[budget.trials]}회, 채택 없이 ${ST[miss]}회"; say "진행 보고서: $STATE.html" | sed "s|$AR_HOME/exp/|$AR_HOME/reports/|"
@@ -370,17 +372,17 @@ worker_line() { # one line on worker $1 for the orchestrator
   for f in "$STATE"/running/*; do [ -f "$f" ] && grep -q "\"worker\":$k," "$f" && kill -0 "$(head -n 1 "$f")" 2>/dev/null && busy=", 측정 중"; done
   say "작업자 $k [${ST[approach.$k]:-배정 전}]: 시도 $(grep -c . <<< "$rows")회, 채택 $(grep -cE '"verdict":"(kept|accepted|supported)"' <<< "$rows")회$([ -z "$LANE" ] || { pending "$k" && echo ", 병합 대기(시도 ${ST[open.$k]:-})"; })$([ -z "$LANE" ] || [ "$(G rev-parse "$TRUNK")" = "${ST[in.$k]}" ] || echo ', sync 필요')${last:+, 마지막 시도 $last}$busy"
 }
-cmd_worker() { # creates worktrees and branches for the given number of workers
+cmd_worker() { # creates worktrees and branches for the given number of workers. A worktree left by an interrupted run is replaced
   load; pulse; approved; orchestrator; [ "${ST[phase]}" = run ] || die "자격 시험을 통과한 뒤에 작업자를 추가할 수 있습니다."; MAINWT="${ST[main]}"; local k d t; [[ ${1:-1} =~ ^[1-9][0-9]*$ ]] || die "사용법: ar.sh worker [개수]"
-  lock "$STATE/lock.commit"; load; [ $((${ST[workers]:-0} + ${1:-1})) -le "$SWARM" ] || die "계약서에서 허용한 작업자는 $SWARM개입니다. 현재 ${ST[workers]:-0}개입니다."; for ((k = ${ST[workers]:-0} + 1, t = k + ${1:-1}; k < t; k++)); do d="$MAINWT/.claude/worktrees/ar-$NAME-w$k"; add_tree "$d" $k; mkdir -p "$d/.ar-report"; [ -z "$LANE" ] || { G update-ref "$(branch $k)" "$TRUNK"; save "in.$k" "$(G rev-parse "$TRUNK")"; }; save workers $k; guard_list > "$STATE/guard.list"; register run; say "작업자 $k의 worktree: $d"; done
+  lock "$STATE/lock.commit"; load; [ $((${ST[workers]:-0} + ${1:-1})) -le "$SWARM" ] || die "계약서에서 허용한 작업자는 $SWARM개입니다. 현재 ${ST[workers]:-0}개입니다."; for ((k = ${ST[workers]:-0} + 1, t = k + ${1:-1}; k < t; k++)); do d="$MAINWT/.claude/worktrees/ar-$NAME-w$k"; G worktree remove -f -f "$d" 2>/dev/null; add_tree "$d" $k; mkdir -p "$d/.ar-report"; [ -z "$LANE" ] || { G update-ref "$(branch $k)" "$TRUNK"; save "in.$k" "$(G rev-parse "$TRUNK")"; }; save workers $k; guard_list > "$STATE/guard.list"; register run; say "작업자 $k의 worktree: $d"; done
 }
 cmd_assign() { # gives a worker its approach and prints the prompt for the agent that takes the role
-  load; pulse; approved; orchestrator; local k="${1:-}" a="${2:-}" x m; [[ $k =~ ^[1-9][0-9]*$ ]] && [ "$k" -le "${ST[workers]:-0}" ] && [ -n "$a" ] && [[ $a != *$'\n'* && $a != *$'\t'* ]] || die "사용법: ar.sh assign <작업자 번호> <접근 방식>"
+  load; pulse; approved; orchestrator; local k="${1:-}" a="${2:-}" x m r=; [[ $k =~ ^[1-9][0-9]*$ ]] && [ "$k" -le "${ST[workers]:-0}" ] && [ -n "$a" ] && [[ $a != *$'\n'* && $a != *$'\t'* ]] || die "사용법: ar.sh assign <작업자 번호> <접근 방식>"
   for x in $(workers); do [ "$x" = "$k" ] || [ "${ST[approach.$x]:-}" != "$a" ] || say "주의: 작업자 $x에게도 같은 접근 방식을 배정했습니다."; done; save "approach.$k" "$a"; x="${ST[main]}/.claude/worktrees/ar-$NAME-w$k"
   say "아래 내용을 작업자 $k을(를) 맡을 서브에이전트의 프롬프트로 전달하십시오."; say "---"
   say "autoresearch 실험 '$NAME'의 작업자 $k입니다. 목표: ${C[goal.summary]//$'\n'/ }"; say "담당 접근 방식: $a. 이 방식의 변경만 시도합니다."; say "작업 폴더: $x. 이 폴더에서 다음 범위의 파일만 수정합니다: ${C[scope.editable]//$'\n'/, }"
   say "명령: bash \"$SKILL/scripts/ar.sh\" -C \"$x\" <명령>. 한 번에 하나씩 실행하고, 10분을 넘을 수 있는 측정은 백그라운드로 실행해 끝날 때까지 기다립니다."
-  [ -z "$LANE" ] || say "1. sync로 최신 trunk를 가져옵니다."; say "$([ -z "$LANE" ] && echo 1 || echo 2). status로 다른 작업자의 결과와 교훈을 확인하고, 이미 시도한 내용은 반복하지 않습니다."
+  [ -z "$LANE" ] || { [ "${ST[refused.$k]:-}" != "$(G rev-parse "$(branch "$k")")" ] || r=" --reset"; say "1. sync$r로 최신 trunk를 가져옵니다."; }; say "$([ -z "$LANE" ] && echo 1 || echo 2). status로 다른 작업자의 결과와 교훈을 확인하고, 이미 시도한 내용은 반복하지 않습니다."
   say "$([ -z "$LANE" ] && echo 2 || echo 3). 변경 하나를 구현하고 trial --title <변경 내용> --why <가설과 예상 효과>로 측정합니다.$([ "$KIND" != research ] || echo ' --hypothesis <실험 이름>도 필요합니다.') probe는 판정 없이 한 번 측정해 동작과 로그를 확인할 때 사용합니다."
   say "$([ -z "$LANE" ] && echo 3 || echo 4). 결과가 나쁘면 출력된 측정 로그 폴더에서 원인을 확인하고, 다른 작업자에게도 도움이 되는 사실은 note로 남깁니다."
   say "시도를 5회 마치거나 실행기가 더 진행할 수 없다고 하면 끝냅니다. commit, 병합, 종료는 하지 않습니다. 채택된 시도 번호, 실패 원인, 다음에 시도할 만한 방향만 5줄 이내로 보고합니다."; say "---"
@@ -392,7 +394,7 @@ export_branch() { # $1 commit, $2 branch: rebuilds the accepted commits on the u
   local c p="${ST[origin]}"; for c in $(G rev-list --reverse "${ST[base]}..$1"); do p="$(strip_onto "$c" "$p")"; done; G update-ref "refs/heads/$2" "$p"; say "결과 브랜치: $2"
 }
 open_note() { # names the workers whose changes are not on the trunk
-  local c o=; [ -z "$LANE" ] || for c in $(workers); do ! pending "$c" || o+="${o:+, }작업자 $c(시도 ${ST[open.$c]:-})"; done; [ -z "$o" ] || printf ' 병합하지 않은 변경: %s.' "$o"
+  local c o=; [ -z "$LANE" ] || for c in $(workers); do ! { pending "$c" || [ -n "${ST[open.$c]:-}" ]; } || o+="${o:+, }작업자 $c(시도 ${ST[open.$c]:-})"; done; [ -z "$o" ] || printf ' 병합하지 않은 변경: %s.' "$o"
 }
 cmd_finish() {
   local none_left="감사용 입력에서 효과가 확인된 변경이 남지 않아 종료하지 않았습니다. 남은 예산으로 시도를 계속하십시오. 개선 없이 끝내려면 ar.sh finish를 --reason과 함께 다시 실행하십시오."
@@ -433,7 +435,7 @@ data() { # the audit values are included only after finish
   printf '},"metrics":['; first=1; for k in "${KEYS[@]}"; do [ $first = 1 ] || printf ','; first=0; printf '%s' "$(js "$k")"; done; printf '],"n":%s,"entries":[' "${ST[n]:-0}"; [ -f "$STATE/ledger.jsonl" ] && paste -sd, "$STATE/ledger.jsonl"
   printf '],"audits":['; [ "${ST[phase]}" = done ] && [ -f "$STATE/audits.jsonl" ] && paste -sd, "$STATE/audits.jsonl"; printf ']}\n'
 }
-cmd_data() { load; [ -f "$STATE/contract.conf" ] || die "승인된 계약서가 없습니다."; contract "$STATE/contract.conf"; local o="${1:-$WT/.ar-report/data.json}"; data | sed 's#</#<\\/#g' > "$o"; say "$o"; }
+cmd_data() { load; [ -f "$STATE/contract.conf" ] || die "승인된 계약서가 없습니다."; contract "$STATE/contract.conf"; local o="${1:-$WT/.ar-report/data.json}"; [ ! -s "$o" ] || [ "$(head -c 9 "$o")" = '{"name":"' ] || die "이미 있는 다른 파일은 덮어쓰지 않습니다: $o"; data | sed 's#</#<\\/#g' > "$o"; say "$o"; }
 render() { local t; t="$(< "$SKILL/assets/progress.html")"; { printf '%s' "${t%%/\*DATA\*/*}"; data | sed 's#</#<\\/#g'; printf '%s' "${t#*/\*DATA\*/}"; } > "$STATE/render.$$" && mv -f "$STATE/render.$$" "$AR_HOME/reports/$(basename "$STATE").html"; }
 cmd_report() { load; [ "${ST[phase]}" = done ] || die "ar.sh finish 이후에 보고서를 검사할 수 있습니다."; [ -f "${1:-}" ] || die "사용법: ar.sh report <report.html>"; local d="$STATE/report.data"; contract "$STATE/contract.conf"; data | sed 's#</#<\\/#g' > "$d"
   bash "$SKILL/scripts/check-report.sh" "$1" --data "$d" || exit 1; local r="${1%.html}.review.md"; [ -f "$r" ] || die "검수 기록이 없습니다: $r"; bash "$SKILL/scripts/check-report.sh" --review "$r" "$1" || exit 1
@@ -447,7 +449,7 @@ cmd_close() {
   for w in $(workers); do c="$(G rev-parse -q --verify "$(branch "$w")")" && G update-ref "$REFS/workers/$w" "$c" && G update-ref -d "$(branch "$w")"; done
   cd "$MAINWT" || exit 1; for w in "$STATE"/run/*/* "$MAINWT"/.claude/worktrees/ar-"$NAME" "$MAINWT"/.claude/worktrees/ar-"$NAME"-w[0-9]*; do [ -d "$w" ] || continue; G worktree remove --force "$w" 2>/dev/null; [ ! -d "$w" ] || say "폴더를 지우지 못했습니다. 다른 폴더로 이동한 뒤 삭제하십시오: $w"; done
   if [ "${ST[phase]}" = run ] && [ -f "$STATE/contract.conf" ]; then contract "$STATE/contract.conf"; [ "$KIND" != single ] || [ "$(G rev-parse "$TRUNK")" = "${ST[base]}" ] || { export_branch "$(G rev-parse "$TRUNK")" "autoresearch/$NAME/unverified"; say "주의: 봉인 입력으로 확인하지 않은 변경입니다."; }; fi
-  for f in "$AR_HOME"/active/*; do [ -f "$f" ] && grep -qxF "state=$STATE" "$f" && rm -f "$f"; done; rm -f "$AR_HOME/pending/$(cut -c1-6 <<< "${ST[hash]:-none}")"; save phase closed; say "실험을 종료했습니다. 시도 이력은 $REFS/trials/에 남아 있습니다."
+  for f in "$AR_HOME"/active/*; do [ -f "$f" ] && grep -qxF "state=$STATE" "$f" && rm -f "$f"; done; unpend; save phase closed; say "실험을 종료했습니다. 시도 이력은 $REFS/trials/에 남아 있습니다."
 }
 cmd_help() { cat <<'H'
 ar.sh [-C <worktree>] <명령>
