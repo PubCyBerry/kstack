@@ -27,12 +27,18 @@ export function totalToolCalls(counts) {
   return total;
 }
 
-export function toolsText(counts, maxVisible = DEFAULT_MAX_VISIBLE_TOOLS) {
+export function toolsText(counts, maxVisible = DEFAULT_MAX_VISIBLE_TOOLS, {
+  toolsLabel = "Tools",
+  totalLabel = "Total tool calls",
+} = {}) {
   const total = totalToolCalls(counts);
-  if (counts.size === 0) return `Tools: none | Total tool calls: ${total}`;
+  const totalPart = `${totalLabel}: ${total}`;
+  if (counts.size === 0) return `${toolsLabel ? `${toolsLabel}: ` : ""}none | ${totalPart}`;
+  if (maxVisible <= 0) return totalPart;
   const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-  const visible = maxVisible > 0 ? sorted.slice(0, maxVisible) : sorted;
+  const visible = sorted.slice(0, maxVisible);
   const parts = visible.map(([name, count]) => `${name} ×${count}`);
   if (sorted.length > visible.length) parts.push(`+${sorted.length - visible.length} more`);
-  return `Tools: ${parts.join(", ")} | Total tool calls: ${total}`;
+  const list = toolsLabel ? `${toolsLabel}: ${parts.join(", ")}` : parts.join(", ");
+  return `${list} | ${totalPart}`;
 }
