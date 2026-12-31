@@ -1,6 +1,6 @@
 import { createBashToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { createJobs } from "./jobs.js";
+import { createJobs } from "./jobs.ts";
 
 export default function asyncShell(pi) {
   const jobs = createJobs(pi);
