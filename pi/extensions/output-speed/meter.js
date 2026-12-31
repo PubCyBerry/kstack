@@ -6,12 +6,14 @@ export function createOutputMeter({ windowMs = DEFAULT_WINDOW_MS, now = () => pe
   let head = 0;
   let totalChars = 0;
   let firstDeltaAt = null;
+  let startedAt = null;
 
-  function begin() {
+  function begin(at = now()) {
     entries = [];
     head = 0;
     totalChars = 0;
     firstDeltaAt = null;
+    startedAt = Number.isFinite(at) ? at : null;
   }
 
   function addDelta(chars, at = now()) {
@@ -48,7 +50,10 @@ export function createOutputMeter({ windowMs = DEFAULT_WINDOW_MS, now = () => pe
     const totalTokens = hasProviderTokens ? Math.round(providerTokens) : Math.ceil(totalChars / 4);
     if (totalTokens <= 0 && totalChars <= 0) return null;
     const tps = elapsedMs > 0 ? totalTokens / (elapsedMs / 1000) : 0;
-    return { tps, tokens: totalTokens, elapsedMs, estimated: !hasProviderTokens };
+    const ttftMs = firstDeltaAt !== null && startedAt !== null
+      ? Math.max(0, firstDeltaAt - startedAt)
+      : undefined;
+    return { tps, tokens: totalTokens, elapsedMs, estimated: !hasProviderTokens, ttftMs };
   }
 
   return { begin, addDelta, sample, finish };

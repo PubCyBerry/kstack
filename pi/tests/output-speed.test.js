@@ -53,7 +53,7 @@ test("finish prefers provider output tokens and measures from the first delta", 
   meter.begin();
   meter.addDelta(400, 1000);
   const result = meter.finish({ tokens: 120, at: 3000, durationMs: 9000 });
-  assert.deepEqual(result, { tps: 60, tokens: 120, elapsedMs: 2000, estimated: false });
+  assert.deepEqual(result, { tps: 60, tokens: 120, elapsedMs: 2000, estimated: false, ttftMs: 1000 });
 });
 
 test("finish falls back to the streamed estimate and reports estimated", () => {
@@ -62,7 +62,7 @@ test("finish falls back to the streamed estimate and reports estimated", () => {
   meter.begin();
   meter.addDelta(41, 1000);
   const result = meter.finish({ tokens: 0, at: 2000 });
-  assert.deepEqual(result, { tps: 11, tokens: 11, elapsedMs: 1000, estimated: true });
+  assert.deepEqual(result, { tps: 11, tokens: 11, elapsedMs: 1000, estimated: true, ttftMs: 1000 });
 });
 
 test("finish uses message duration when no deltas were streamed", () => {
@@ -70,7 +70,7 @@ test("finish uses message duration when no deltas were streamed", () => {
   const meter = createOutputMeter({ now: clock.now });
   meter.begin();
   const result = meter.finish({ tokens: 50, at: 5000, durationMs: 2000 });
-  assert.deepEqual(result, { tps: 25, tokens: 50, elapsedMs: 2000, estimated: false });
+  assert.deepEqual(result, { tps: 25, tokens: 50, elapsedMs: 2000, estimated: false, ttftMs: undefined });
 });
 
 test("finish returns null when there was no output", () => {
@@ -91,8 +91,10 @@ test("formatters label every value and keep estimated markers", () => {
   assert.equal(liveText({ tps: 0 }), "Output speed: 0.0 tok/s");
   assert.equal(finalText({ tps: 42.34, tokens: 512, elapsedMs: 11300, estimated: false }),
     "Output speed: 42.3 tok/s | Output tokens: 512 | Generation time: 11.3s");
-  assert.equal(finalText({ tps: 5, tokens: 1, elapsedMs: 200, estimated: true }),
-    "Output speed: ~5.0 tok/s | Output tokens: ~1 | Generation time: 0.2s (estimated)");
+  assert.equal(finalText({ tps: 42.34, tokens: 512, elapsedMs: 11300, estimated: false, ttftMs: 1200 }),
+    "Output speed: 42.3 tok/s | Output tokens: 512 | TTFT: 1.2s | Generation time: 11.3s");
+  assert.equal(finalText({ tps: 5, tokens: 1, elapsedMs: 200, estimated: true, ttftMs: 300 }),
+    "Output speed: ~5.0 tok/s | Output tokens: ~1 | TTFT: 0.3s | Generation time: 0.2s (estimated)");
 });
 
 function setupExtension() {
@@ -135,6 +137,7 @@ test("streams labeled live estimates every refresh tick and finalizes with provi
   app.emit("session_start", { type: "session_start" });
   assert.equal(app.status(), READY_TEXT);
 
+  app.emit("turn_start", { type: "turn_start" });
   app.emit("message_start", { message: app.assistant() });
   assert.equal(app.status(), WAITING_TEXT);
 
@@ -164,7 +167,7 @@ test("streams labeled live estimates every refresh tick and finalizes with provi
   app.emit("message_end", {
     message: app.assistant({ usage: { output: 8 }, durationMs: 400 }),
   });
-  assert.equal(app.status(), "Output speed: 20.0 tok/s | Output tokens: 8 | Generation time: 0.4s");
+  assert.equal(app.status(), "Output speed: 20.0 tok/s | Output tokens: 8 | TTFT: 0.1s | Generation time: 0.4s");
   assert.equal(app.intervals.size, 0);
   assert.equal(app.statuses.some(text => text === undefined), false);
 });
@@ -176,6 +179,7 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
   assert.equal(app.status(), READY_TEXT);
 
   app.clock.set(600);
+  app.emit("turn_start", { type: "turn_start" });
   app.emit("message_update", {
     message: app.assistant(),
     assistantMessageEvent: { type: "text_delta", delta: "abcd" },
@@ -185,6 +189,8 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
   app.tick();
   assert.equal(app.status(), "Output speed: ~10.0 tok/s");
 
+  app.clock.set(700);
+  app.emit("turn_start", { type: "turn_start" });
   app.emit("message_start", { message: app.assistant() });
   assert.equal(app.status(), WAITING_TEXT);
   assert.equal(app.intervals.size, 0);
@@ -202,7 +208,7 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
 
   app.clock.set(1000);
   app.emit("message_end", { message: app.assistant({ usage: { output: 0 } }) });
-  assert.equal(app.status(), "Output speed: ~5.0 tok/s | Output tokens: ~1 | Generation time: 0.2s (estimated)");
+  assert.equal(app.status(), "Output speed: ~5.0 tok/s | Output tokens: ~1 | TTFT: 0.1s | Generation time: 0.2s (estimated)");
   assert.equal(app.intervals.size, 0);
   assert.equal(app.statuses.slice(0, -1).includes(undefined), false);
 
@@ -220,6 +226,7 @@ test("keeps the status row present through waiting, estimation and shutdown", ()
 test("shows a labeled empty result instead of collapsing the footer row", () => {
   const app = setupExtension();
   app.emit("session_start", { type: "session_start" });
+  app.emit("turn_start", { type: "turn_start" });
   app.emit("message_start", { message: app.assistant() });
   app.emit("message_update", {
     message: app.assistant(),

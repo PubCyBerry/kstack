@@ -27,7 +27,8 @@ export function liveText(sample) {
 export function finalText(result) {
   const mark = result.estimated ? "~" : "";
   const estimated = result.estimated ? " (estimated)" : "";
-  return `Output speed: ${mark}${formatRate(result.tps)} tok/s | Output tokens: ${mark}${result.tokens} | Generation time: ${formatDuration(result.elapsedMs)}${estimated}`;
+  const ttft = Number.isFinite(result.ttftMs) ? ` | TTFT: ${formatDuration(result.ttftMs)}` : "";
+  return `Output speed: ${mark}${formatRate(result.tps)} tok/s | Output tokens: ${mark}${result.tokens}${ttft} | Generation time: ${formatDuration(result.elapsedMs)}${estimated}`;
 }
 
 export function setupOutputSpeed(pi, {
@@ -44,6 +45,7 @@ export function setupOutputSpeed(pi, {
   let active = false;
   let lastCtx = null;
   let lastRendered = undefined;
+  let turnStartedAt = null;
 
   function canRender(ctx) {
     return ctx?.hasUI !== false && typeof ctx?.ui?.setStatus === "function";
@@ -74,27 +76,35 @@ export function setupOutputSpeed(pi, {
     timer?.unref?.();
   }
 
-  function reset() {
+  function reset(startAt) {
     stopTimer();
     active = false;
     lastCtx = null;
-    meter.begin();
+    meter.begin(startAt);
   }
 
   pi.on("session_start", (_event, ctx) => {
+    turnStartedAt = null;
     reset();
     render(ctx, READY_TEXT, true);
   });
 
   pi.on("session_shutdown", (_event, ctx) => {
     const target = ctx ?? lastCtx;
+    turnStartedAt = null;
     reset();
     render(target, undefined, true);
   });
 
+  pi.on("turn_start", () => {
+    turnStartedAt = now();
+  });
+
   pi.on("message_start", (event, ctx) => {
     if (event.message?.role !== "assistant") return;
-    reset();
+    const startAt = turnStartedAt ?? now();
+    reset(startAt);
+    turnStartedAt = null;
     active = true;
     lastCtx = ctx;
     render(ctx, WAITING_TEXT);
@@ -106,8 +116,10 @@ export function setupOutputSpeed(pi, {
     const delta = update.delta;
     if (typeof delta !== "string" || delta.length === 0) return;
     if (!active) {
+      const startAt = turnStartedAt ?? now();
       stopTimer();
-      meter.begin();
+      meter.begin(startAt);
+      turnStartedAt = null;
       active = true;
     }
     lastCtx = ctx;
