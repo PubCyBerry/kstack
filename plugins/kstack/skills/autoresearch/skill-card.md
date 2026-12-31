@@ -51,4 +51,5 @@ Global.
 - [연구 보고서의 규칙과 예제](../write-document/references/research-report.md)
 - [autoresearch 보고서 규칙](references/report-rules.md)
 - [평가 설계](references/designing-evals.md)
+- [측정 환경](references/environments.md)
 - [여러 에이전트로 진행](references/swarm.md)

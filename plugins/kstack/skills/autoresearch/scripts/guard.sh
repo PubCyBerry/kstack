@@ -21,13 +21,13 @@ in_main() { # true if $1, relative to the folder $at that the command runs in, i
   for t in "${trees[@]}"; do [[ $P == "$t" || $P == "$t"/* ]] && return 1; done; return 0
 }
 here="${BASH_SOURCE[0]%/*}"
-{ IFS= read -r sid; IFS= read -r tool; IFS= read -r path; IFS= read -r cmd; IFS= read -r cwd; } < <(LC_ALL=C awk -f "$here/fields.awk")
+{ IFS= read -r sid; IFS= read -r tool; IFS= read -r path; IFS= read -r cmd; IFS= read -r cwd; IFS= read -r agent; } < <(LC_ALL=C awk -f "$here/fields.awk")
 [[ $sid =~ ^[A-Za-z0-9_-]+$ ]] || exit 0
 reg="$AR_HOME/active/$sid"; [ -f "$reg" ] || exit 0
 [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] && deny "WSL bash는 지원하지 않습니다. Git Bash에서 실행하십시오."
 [ -n "$tool" ] || deny "hook 입력을 해석하지 못했습니다."
-state=; phase=; repo=; trees=(); scope=(); hide=()
-while IFS='=' read -r k v; do case "$k" in state) state="$v";; phase) phase="$v";; repo) norm "$v"; repo="$V";; tree) norm "$v"; trees+=("$V");; scope) scope+=("${v,,}");; hide) norm "$v"; hide+=("$V");; esac; done < "$reg"
+state=; phase=; swarm=; repo=; trees=(); scope=(); hide=()
+while IFS='=' read -r k v; do case "$k" in state) state="$v";; phase) phase="$v";; swarm) swarm=1;; repo) norm "$v"; repo="$V";; tree) norm "$v"; trees+=("$V");; scope) scope+=("${v,,}");; hide) norm "$v"; hide+=("$V");; esac; done < "$reg"
 norm "$AR_HOME"; hide+=("$V")
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
@@ -132,6 +132,7 @@ case "$tool" in
       [ -n "$at" ] || deny "명령을 실행하는 폴더를 확인하지 못했습니다."; norm "$at"; ok=; for t in "${trees[@]}"; do [[ $V == "$t" || $V == "$t"/* ]] && ok=1; done
       [ -n "$ok" ] || deny "git $sub은 실험용 worktree 안에서만 실행할 수 있습니다: ${trees[*]}"
     done
+    [[ -n $swarm && -n $agent && $low =~ ar\.(sh|ps1)[\"\']?[[:space:]]+(-c[[:space:]]+(\"[^\"]*\"|\'[^\']*\'|[^[:space:]]+)[[:space:]]+)?[\"\']?(contract|attach|qualify|worker|assign|merge|finish|report|close)([^a-z]|$) ]] && deny "조정자만 실행할 수 있는 명령입니다: ${BASH_REMATCH[4]}. 작업자는 결과를 보고하고, 이 명령은 메인 에이전트가 실행합니다."
     [[ $low =~ ar\.(sh|ps1) ]] && { [ -d "$state/pulse" ] || mkdir -p "$state/pulse"; printf '%s\n' "$sid" > "$state/pulse/$$-$RANDOM$RANDOM"; };;
 esac
 exit 0
