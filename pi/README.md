@@ -51,15 +51,77 @@ On the fourth, Pi is asked to stop the loop if every result in that batch
 requests termination. Different arguments, a different tool, a new user
 message or a new session reset the count.
 
+## pi-hud
+
+Shows output token throughput and tool usage in the footer status. Every state
+has a readable label and an icon, and the status row stays present for the whole
+session so the footer height does not jump between turns. It makes no network
+requests: it reads only the deltas Pi already receives from the provider.
+
+- Icons mark each metric: `⚡` output speed, `↓` output tokens, `🕒` TTFT, `⌛`
+  generation time, `🔧` tools, `○` ready, `⏳` waiting, and `⚠` empty response.
+- Before the first response the row reads `○ Output speed: no response yet`.
+  When an assistant message starts it changes to `⏳ Output speed: waiting for
+  first token...`, then updates every 200ms while output is arriving.
+- Live updates read like `⚡ Output speed: ~42.3 tok/s`. The value is the
+  estimated tokens in the last 2,000ms rolling window divided by the shorter of
+  2,000ms and the time since the first delta. A stalled stream decays to zero.
+  Live tokens are estimated from delta characters with Pi's `chars / 4`
+  heuristic and marked with `~`.
+- When the assistant message ends, the row reads like `⚡ Output speed: 46.7
+  tok/s | ↓ Output tokens: 373 | 🕒 TTFT: 1.2s | ⌛ Generation time: 8.0s`.
+  TTFT runs from `turn_start` to the first output delta. Generation time runs
+  from the first delta to message end, so it excludes TTFT. Speed uses the
+  provider-reported `usage.output` divided by generation time. If the provider
+  reported no token count, the estimate is used and the values keep the leading
+  `~`.
+- The row also ends with a tool summary like `🔧 Tools: read ×3, bash ×2 | Total
+  tool calls: 5`. Counts come from the current session branch when the session
+  starts and after tree navigation, then each top-level `tool_execution_end`
+  adds one call. Tool types are sorted by count, show at most four types, and
+  add `+N more` when hidden. The total counts every call, including hidden
+  types. Nested calls with `parentToolCallId` are not counted again.
+- The layout adapts to the current terminal width on every paint and on resize.
+  Wide terminals use full labels; narrower widths switch to compact labels and
+  then icon-first fields, and reduce the number of visible tool types before
+  falling back to the tool total. The final fallback truncates with `…` so the
+  row never exceeds the terminal width.
+- Empty or aborted responses without output show `⚠ Output speed: no output
+  tokens` instead of clearing the row. A new assistant message changes the row
+  back to the waiting state. Session shutdown or reload stops the refresh timer
+  and clears the row. Print and JSON modes keep the extension inactive because
+  they have no live footer.
+- The timer exists only while a response is streaming, and each delta does only
+  a constant-size append. Window pruning and footer updates happen on the
+  200ms refresh tick instead of on every token, so streaming adds no per-token
+  UI render work.
+
+Start a temporary session with this checkout and ask for a long answer to see
+live updates, followed by the final summary in the footer:
+
+```bash
+pi -e ./pi/extensions/pi-hud/index.ts
+```
+
+Example rows:
+
+```text
+○ Output speed: no response yet | 🔧 Tools: none | Total tool calls: 0
+⏳ Output speed: waiting for first token... | 🔧 Tools: read ×3, bash ×2 | Total tool calls: 5
+⚡ Output speed: ~42.3 tok/s | 🔧 Tools: read ×3, bash ×2 | Total tool calls: 5
+⚡ Output speed: 46.7 tok/s | ↓ Output tokens: 373 | 🕒 TTFT: 1.2s | ⌛ Generation time: 8.0s | 🔧 Tools: read ×3, bash ×2 | Total tool calls: 5
+⚡ Output speed: ~18.7 tok/s | ↓ Output tokens: ~210 | 🕒 TTFT: 0.9s | ⌛ Generation time: 11.2s | 🔧 Tools: read ×3 | Total tool calls: 3
+```
+
 ## Development
 
 Each extension has its own directory under [extensions](extensions/).
-Register its `index.js` in the root [package.json](../package.json) under
+Register its entry point (`index.ts` or `index.js`) in the root [package.json](../package.json) under
 `pi.extensions`. Keep helpers beside the entry point, as in
 [async-shell](extensions/async-shell/), and put tests in [tests](tests/).
 
 From the repository root, run the tests with Node.js 22.19 or newer.
-Start a temporary Pi session with this checkout to try all three extensions.
+Start a temporary Pi session with this checkout to try all extensions.
 
 ```bash
 node --test pi/tests/*.test.js

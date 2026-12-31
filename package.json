@@ -9,7 +9,8 @@
     "extensions": [
       "./pi/extensions/async-shell/index.js",
       "./pi/extensions/tool-monitor/index.js",
-      "./pi/extensions/loop-guard/index.js"
+      "./pi/extensions/loop-guard/index.js",
+      "./pi/extensions/pi-hud/index.ts"
     ]
   },
   "peerDependencies": {
