@@ -46,14 +46,14 @@ function Ledger($f, $body) { $rows = @(Read-Rows "$State/$f"); $h = if ($rows.Co
 function Test-Ledger { foreach ($f in 'ledger', 'audits') { $h = '0'; foreach ($l in Read-Rows "$State/$f.jsonl") { if (-not $l.StartsWith("{`"prev`":`"$h`"")) { Die "$f 기록이 변조되었습니다." }; $h = LineHash $l } } }
 function Approved { if (-not (Test-Path "$State/approval")) { Die '승인되지 않은 계약서입니다. ar.sh contract로 내용을 설명하고 사용자의 승인을 받으십시오.' }; if (@(Read-Rows "$State/approval")[0] -ne "hash=$($ST.hash)") { Die '승인 후 계약서가 바뀌었습니다. 다시 승인받으십시오.' }; if (@(Read-Rows "$State/approval") -cnotcontains "session=$($env:CLAUDE_CODE_SESSION_ID)") { Die '다른 세션에서 승인한 실험입니다. ar.sh attach를 실행하고 이 세션에서 다시 승인받으십시오.' }; Read-Contract "$State/contract.conf" }
 function Pulse { foreach ($f in Get-ChildItem -File "$State/pulse" -ErrorAction SilentlyContinue) { if ($f.LastWriteTime -lt (Get-Date).AddHours(-1)) { Remove-Item $f.FullName -ErrorAction SilentlyContinue; continue }; try { [IO.File]::Move($f.FullName, "$State/pulse.$PID"); Remove-Item "$State/pulse.$PID"; return } catch { } }; Die 'guard hook의 확인값이 없습니다. kstack 플러그인의 hook이 켜진 세션에서 명령 하나에 ar.sh를 한 번씩만 직접 실행하십시오.' }
-function Lock($p) { for ($i = 0; $i -lt 86400; $i++) { try { [void](New-Item -ItemType Directory $p -ErrorAction Stop); Write-Text "$p/pid" "$PID"; $script:Held += $p; return } catch { $o = try { Read-Text "$p/pid" } catch { '' }; if ($o -and -not (Get-Process -Id ([int]$o) -ErrorAction SilentlyContinue)) { Remove-Item -Recurse -Force $p -ErrorAction SilentlyContinue }; Start-Sleep 1 } }; Die "다른 측정이 끝나지 않았습니다: $p" }
+function Lock($p) { for ($i = 0; $i -lt 86400; $i++) { try { [void](New-Item -ItemType Directory $p -ErrorAction Stop); $f = [IO.File]::Open("$p/pid", 'CreateNew'); $b = $utf8.GetBytes("$PID"); $f.Write($b, 0, $b.Length); $f.Dispose(); $script:Held += $p; return } catch { $o = try { Read-Text "$p/pid" } catch { '' }; if ($o -and -not (Get-Process -Id ([int]$o) -ErrorAction SilentlyContinue)) { Remove-Item -Recurse -Force $p -ErrorAction SilentlyContinue }; Start-Sleep 1 } }; Die "다른 측정이 끝나지 않았습니다: $p" }
 function Unlock($p) { Remove-Item -Recurse -Force $p -ErrorAction SilentlyContinue; $script:Held = @($script:Held | Where-Object { $_ -ne $p }) }
 # Environments are named resources such as a GPU, a simulator, or a container. A measurement borrows one, so agents may outnumber them.
 function Env-Lock($e) { "$ArHome/env/$($e -replace ':', '_')" }
 function Borrow { # waits for a free environment, trying this worker's usual one first; false when the contract names none
   $script:EnvName = ''; if (-not $Envs.Count) { return $false }; [void][IO.Directory]::CreateDirectory("$ArHome/env")
   for ($i = 0; $i -lt 86400; $i++) { for ($j = 0; $j -lt $Envs.Count; $j++) { $e = $Envs[([int]$WK + $Envs.Count - 1 + $j) % $Envs.Count]; $d = Env-Lock $e
-      try { [void](New-Item -ItemType Directory $d -ErrorAction Stop); Write-Text "$d/pid" "$PID"; $script:Held += $d; $script:EnvName = $e; return $true } catch { $q = try { Read-Text "$d/pid" } catch { '' }; if ($q -and -not (Get-Process -Id ([int]$q) -ErrorAction SilentlyContinue)) { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue } } }; Start-Sleep 1 }; Die "사용할 수 있는 환경이 없습니다: $Envs"
+      try { [void](New-Item -ItemType Directory $d -ErrorAction Stop); $f = [IO.File]::Open("$d/pid", 'CreateNew'); $b = $utf8.GetBytes("$PID"); $f.Write($b, 0, $b.Length); $f.Dispose(); $script:Held += $d; $script:EnvName = $e; return $true } catch { $q = try { Read-Text "$d/pid" } catch { '' }; if ($q -and -not (Get-Process -Id ([int]$q) -ErrorAction SilentlyContinue)) { Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue } } }; Start-Sleep 1 }; Die "사용할 수 있는 환경이 없습니다: $Envs"
 }
 function Give-Back { if ($EnvName) { Unlock (Env-Lock $EnvName) }; $script:EnvName = '' }
 function Occupy { Lock "$State/lock.run.$WK"; if (-not (Borrow) -and (Opt 'measure.parallel' 'false') -ne 'true') { Lock "$ArHome/lock"; Load; Calm } } # what a measurement needs before it starts
@@ -63,6 +63,7 @@ function Trees { Get-ChildItem -Directory "$($script:Main)/.claude/worktrees" -F
 function Guard-List { "repo=$($script:Main)`n$(if ($Swarm) { "swarm=1`n" })" + ((@(Trees | ForEach-Object { "tree=$_" }) + @("$($C['scope.editable'])" -split "`n" | Where-Object { $_ } | ForEach-Object { "scope=$_" }) + @('audit', 'sealed' | Where-Object { (Opt "inputs.$_" 'generator') -ne 'generator' } | ForEach-Object { "hide=$($C["inputs.$_"])" })) -join "`n") + "`n" }
 function Register($phase) { if (-not $env:CLAUDE_CODE_SESSION_ID) { Die 'Claude Code 세션에서만 실행할 수 있습니다.' }; Write-Text "$ArHome/active/$($env:CLAUDE_CODE_SESSION_ID)" ("state=$State`nphase=$phase`n" + (Read-Text "$State/guard.list")) }
 function Commit($tree, $parent, $msg) { $f = "$State/msg.tmp.$PID"; Write-Text $f $msg; "$(G commit-tree $tree -p $parent -F $f)"; Remove-Item $f }
+function Clear-Pending { foreach ($f in Get-ChildItem -File "$ArHome/pending" -ErrorAction SilentlyContinue) { if ((Read-Rows $f.FullName) -contains $State) { Remove-Item $f.FullName } } } # withdraws the approval codes of this experiment only
 function Add-Tree($d, $k) {
   & git -C $script:Main -c "core.hooksPath=$State/none" worktree add -q --detach $d $Trunk 2>$null; if ($LASTEXITCODE) { Die "worktree를 만들지 못했습니다: $d" }
   W $d config --worktree autoresearch.state $State; W $d config --worktree autoresearch.worker $k; W $d config --worktree gc.auto 0; W $d config --worktree core.hooksPath "$State/githooks"; foreach ($r in W $d remote) { W $d config --worktree "remote.$r.pushurl" blocked-by-autoresearch }
@@ -96,11 +97,11 @@ function Cmd-Contract {
   $have = @(W $WT -c core.quotePath=false ls-files); foreach ($x in $C['scope.editable'] -split "`n") { if ($x -match '^(\.autoresearch|/)|\.\.' -or $x -in '**', '*') { Die "수정 범위로 쓸 수 없는 경로입니다: $x" }; if ($x.EndsWith('/') -or ($x -notmatch '[*?]' -and (Test-Path -PathType Container -LiteralPath "$WT/$x"))) { Die "폴더를 수정 범위로 쓰려면 '$($x.TrimEnd('/'))/*'처럼 적으십시오: $x" }; if (-not @($have | Where-Object { $_ -clike $x }).Count) { Say "주의: 수정 범위 '$x'와 일치하는 기존 파일이 없습니다. 새 파일만 만들 계획이 아니면 경로를 확인하십시오." } }
   foreach ($x in 'dev', 'audit', 'sealed') { $v = Opt "inputs.$x" 'generator'; if ($v -eq 'generator') { continue }; if ($x -eq 'dev') { if (-not (Test-Path "$WT/$v")) { Die "개발용 입력이 없습니다: $v" }; continue }; if (-not [IO.Path]::IsPathRooted($v) -or -not (Test-Path $v)) { Die "inputs.$x는 저장소 밖에 있는 절대 경로여야 합니다: $v" }; if ((Format-Path $v).StartsWith((Format-Path $script:Main))) { Die "inputs.$x가 저장소 안에 있습니다." } }
   $o = W $WT status --porcelain '--' . ':!.autoresearch'; if ($o) { Die "승인 전에 .autoresearch/ 밖의 파일이 변경되었습니다: $o" }
-  if ($ST.hash) { Remove-Item "$ArHome/pending/$($ST.hash.Substring(0, 6))" -ErrorAction SilentlyContinue }; W $WT add -A -f .autoresearch; $c0 = Commit "$(W $WT write-tree)" $ST.origin "chore(autoresearch): $Name 계약서와 평가 코드`n"; if (-not $c0) { Die 'commit에 실패했습니다.' }
+  Clear-Pending; W $WT add -A -f .autoresearch; $c0 = Commit "$(W $WT write-tree)" $ST.origin "chore(autoresearch): $Name 계약서와 평가 코드`n"; if (-not $c0) { Die 'commit에 실패했습니다.' }
   G update-ref $Trunk $c0; W $WT reset -q --soft $c0; Copy-Item -Force $f "$State/contract.conf"; Remove-Item "$State/approval" -ErrorAction SilentlyContinue; Save base $c0 audited $c0 hash (Rev "${c0}:.autoresearch"); Write-Text "$State/guard.list" (Guard-List); Ask
 }
 function Ask {
-  $code = $ST.hash.Substring(0, 6); Write-Text "$ArHome/pending/$code" "$State`n"; function Row($k, $v) { $n = 0; foreach ($l in "$v" -split "`n") { if (-not $l) { continue }; if ($n++) { Say "    $l" } else { Say "${k}: $l" } } }
+  $code = $ST.hash.Substring(0, 6); Write-Text "$ArHome/pending/$code-$(if ($env:CLAUDE_CODE_SESSION_ID) { $env:CLAUDE_CODE_SESSION_ID } else { 'none' })" "$State`n"; function Row($k, $v) { $n = 0; foreach ($l in "$v" -split "`n") { if (-not $l) { continue }; if ($n++) { Say "    $l" } else { Say "${k}: $l" } } }
   Say '아래 내용을 사용자에게 그대로 보여 주고 멈추십시오.'; Say '---'; Row '이해한 목표' $C['goal.summary']
   foreach ($d in $Defs) { $m = $d.key; $u = $C["metric.$m.unit"]; $l = $C["metric.$m.label"] + $(if ($u) { "($u)" }) + ', ' + $(if ($d.lower) { '낮을수록 좋음' } else { '높을수록 좋음' }); if ($C["metric.$m.mineffect"]) { $l += ", 최소 개선폭 " + $C["metric.$m.mineffect"] }; if ($d.limit) { $l += ", 허용 범위 " + $d.limit }; Row $(if ($d.goal) { '개선할 지표' } else { '유지할 지표' }) $l }
   Row '수정할 범위' $C['scope.editable']; Row '정확성 검사' (Opt 'check.command' '없음'); Row '하지 않을 일' $C['goal.wont']; Row '가정한 사항' $C['goal.assume']; Row '채택되는 예' $C['goal.acceptexample']; Row '기각되는 예' $C['goal.rejectexample']
@@ -118,6 +119,13 @@ function Invoke-Shell($cmd, $dir, $vars) { # runs a contract command; returns ex
   $p.WorkingDirectory = $dir; $p.UseShellExecute = $false; $p.CreateNoWindow = $true; $p.RedirectStandardOutput = $true; $p.RedirectStandardError = $true; $p.StandardOutputEncoding = $utf8; $p.StandardErrorEncoding = $utf8; foreach ($k in $vars.Keys) { $p.EnvironmentVariables[$k] = "$($vars[$k])" }
   $x = [Diagnostics.Process]::Start($p); $o = $x.StandardOutput.ReadToEndAsync(); $e = $x.StandardError.ReadToEndAsync(); if (-not $x.WaitForExit([int](Opt 'measure.timeout' 600) * 1000)) { if ($Win) { & taskkill /T /F /PID $x.Id 2>$null | Out-Null } else { $x.Kill() }; return @{ rc = 124; out = ''; err = '시간 초과' } }
   @{ rc = $x.ExitCode; out = $o.Result; err = $e.Result }
+}
+function Invoke-Logged($cmd, $dir, $vars) { # runs a build, setup, or teardown command without a time limit. The output goes to a file because a server started by the command keeps its output open
+  $log = "$State/logs/$([guid]::NewGuid()).log"; $vars = $vars + @{ AR_COMMAND = $cmd; AR_LOG = $log }; foreach ($k in $vars.Keys) { [Environment]::SetEnvironmentVariable($k, "$($vars[$k])") }; $p = New-Object Diagnostics.ProcessStartInfo; $p.WorkingDirectory = $dir
+  # UseShellExecute keeps the server from inheriting this process's own output. Delayed expansion passes the command on without parsing it twice.
+  if ($Win) { $p.FileName = $env:ComSpec; $p.Arguments = '/d /v:on /s /c "cmd /d /v:off /s /c "!AR_COMMAND!" > "!AR_LOG!" 2>&1 < nul"'; $p.UseShellExecute = $true; $p.WindowStyle = 'Hidden' } else { $p.FileName = '/bin/sh'; $p.UseShellExecute = $false; [void]$p.ArgumentList.Add('-c'); [void]$p.ArgumentList.Add('exec > "$AR_LOG" 2>&1 < /dev/null' + "`n$cmd") }
+  $x = [Diagnostics.Process]::Start($p); $x.WaitForExit(); foreach ($k in $vars.Keys) { [Environment]::SetEnvironmentVariable($k, $null) }
+  $f = [IO.File]::Open($log, 'OpenOrCreate', 'Read', 'ReadWrite, Delete'); $out = (New-Object IO.StreamReader $f, $utf8).ReadToEnd(); $f.Dispose(); Remove-Item $log -ErrorAction SilentlyContinue; @{ rc = $x.ExitCode; out = $out; err = '' }
 }
 function Strays($d) { $x = @($Keep | ForEach-Object { "--exclude=$_" }); @(W $d -c core.quotePath=false ls-files -o @x) }
 function Mark($d) { W $d add -u; Write-Text "$State/logs/$WK.$(Split-Path -Leaf $d).files" ((Strays $d) -join "`n") } # remembers the files that belong to the build in $d
@@ -169,16 +177,16 @@ function Verdict($s, $useMin = $true) { # verdict, reason, dropped ids. Audits a
 }
 function MJson($s) { (@($s) | ForEach-Object { "`"$($_.key)`":{`"base`":$(Num $_.base),`"value`":$(Num $_.value),`"gain`":$(Num $_.gain),`"se`":$(Num $_.se),`"n`":$($_.n)}" }) -join ',' }
 function Show-Stats($s) { foreach ($m in $s) { Say "  $($m.key): $(Num $m.base) → $(Num $m.value) (개선폭 $(Num $m.gain) ± $(Num $m.se))" } }
-function Build($d) { if ($C['build.command']) { $r = Invoke-Shell $C['build.command'] $d @{ AR_ENV = $EnvName; AR_WORKER = $WK }; $script:Err = $r.out + $r.err; if ($r.rc) { return $false } }; Mark $d; $true }
+function Build($d) { if ($C['build.command']) { $r = Invoke-Logged $C['build.command'] $d @{ AR_ENV = $EnvName; AR_WORKER = $WK }; $script:Err = $r.out + $r.err; if ($r.rc) { return $false } }; Mark $d; $true }
 function Clean($d) { $x = @($Keep | ForEach-Object { "--exclude=$_" }); W $d clean -ffdxq @x }
 # The directory name does not tell a judge which side is the candidate.
 function Place($slot, $c1) { $d = "$State/run/$WK/$(if ($slot -eq 'base') { 'x' } else { 'y' })"; if (Test-Path $d) { W $d checkout -q --detach -f $c1; if (-not $rc) { Clean $d } } else { G worktree add -q --detach $d $c1 }; if ($rc) { return $null }; if (Build $d) { $d } else { $null } }
 function Correct($d) { if (-not $C['check.command']) { return $true }; $r = Invoke-Shell $C['check.command'] $d @{ AR_ROOT = $d; AR_ENV = $EnvName; AR_WORKER = $WK }; $script:Err = $r.out + $r.err; -not $r.rc }
 function Tail($t) { (@("$t".Trim() -split "`r?`n") | Select-Object -Last 3) -join ' ' }
-function Prepare($d, $n) { Sweep $d; if (Test-Path "$d/.autoresearch/$n.ps1") { [void](Invoke-Shell "$(if ($Win) { 'powershell -ExecutionPolicy Bypass' } else { 'pwsh' }) -NoProfile -File .autoresearch/$n.ps1" $d @{}) } elseif (Test-Path "$d/.autoresearch/$n.sh") { [void](Invoke-Shell "bash .autoresearch/$n.sh" $d @{}) } else { Die ".autoresearch/$n.ps1이 없습니다." }; [void](Build $d) }
+function Prepare($d, $n) { Sweep $d; if (Test-Path "$d/.autoresearch/$n.ps1") { [void](Invoke-Shell "$(if ($Win) { 'powershell -ExecutionPolicy Bypass' } else { 'pwsh' }) -NoProfile -File .autoresearch/$n.ps1" $d @{}) } elseif (Test-Path "$d/.autoresearch/$n.sh") { [void](Invoke-Shell "bash .autoresearch/$n.sh" $d @{}) } else { Die ".autoresearch/$n.ps1이 없습니다." }; Build $d }
 
 function Prepare-Envs { # takes every environment and prepares it; env.setup must be safe to run again
-  [void][IO.Directory]::CreateDirectory("$ArHome/env"); Save envup 1; foreach ($e in $Envs) { Lock (Env-Lock $e); if ($C['env.setup']) { Say "환경 준비: $e"; $r = Invoke-Shell $C['env.setup'] $WT @{ AR_ENV = $e; AR_ROOT = $WT }; if ($r.rc) { Die "환경을 준비하지 못했습니다: ${e}: $(Tail ($r.out + $r.err))" } } }; $script:EnvName = $Envs[0]
+  [void][IO.Directory]::CreateDirectory("$ArHome/env"); Save envup 1; foreach ($e in $Envs) { Lock (Env-Lock $e); if ($C['env.setup']) { Say "환경 준비: $e"; $r = Invoke-Logged $C['env.setup'] $WT @{ AR_ENV = $e; AR_ROOT = $WT }; if ($r.rc) { Die "환경을 준비하지 못했습니다: ${e}: $(Tail ($r.out + $r.err))" } } }; $script:EnvName = $Envs[0]
 }
 function Cmd-Qualify {
   Load; Pulse; Approved; if ($ST.phase -ne 'draft') { Die '이미 자격 시험을 통과했습니다.' }; $o = W $WT status --porcelain; if ($o) { Die "승인한 뒤 바뀐 파일이 있습니다. ar.sh contract부터 다시 진행하십시오: $o" }; Main-Only; Lock "$ArHome/lock"; Calm; if ($Envs.Count) { Prepare-Envs }; $q = [int](Opt 'measure.qualifypairs' 10); $script:Tag = 'qualify'; $script:bad = $false; function Line($k, $ok, $t) { Say "${k}: $(if ($ok) { '통과' } else { '불합격'; $script:bad = $true }), $t" }
@@ -188,10 +196,10 @@ function Cmd-Qualify {
   else {
     $need = 0; $worst = 0.0; foreach ($m in $s) { if ($m.goal) { $need = [Math]::Max($need, [Math]::Ceiling([Math]::Pow($m.sd / $m.min, 2))) }; $r = if ($m.se -gt 0) { [Math]::Abs($m.gain) / $m.se } elseif ($m.gain -eq 0) { 0 } else { 99 }; $worst = [Math]::Max($worst, $r) }; $max = [int](Opt 'measure.maxpairs' 30); $lo = [Math]::Min($max, [int](Opt 'measure.minpairs' $(if (@($Goals | Where-Object { $C["metric.$($_.key).source"] -eq 'judge' }).Count) { 10 } else { 3 }))); $n = [int][Math]::Max($lo, $need)
     Line '노이즈' ($n -le $max) "필요한 반복 $($n)쌍, 상한 $($max)쌍"; Line '동일 코드 비교' ($worst -lt $(if ($q -lt 5) { 5.8 } elseif ($q -lt 6) { 4.6 } elseif ($q -lt 7) { 4 } elseif ($q -lt 8) { 3.7 } else { 3.5 })) "차이와 표준오차의 비율 $(Num $worst 3)"
-    if ($n -le $max) { Prepare $b worse; $ok = $false; $ST.sd0 = $sd; if (Pairs ($n * 2) dev 1000 $a $b "$raw.worse") { $w = @(Stats "$raw.worse"); $ok = @($w | Where-Object { $_.goal -and $_.gain -lt -2 * $_.se }).Count -gt 0 }; Line '민감도' $ok '일부러 악화시킨 코드의 구별'
+    if ($n -le $max) { if (-not (Prepare $b worse)) { Die "worse.ps1을 적용한 코드의 build 실패: $(Tail $script:Err)" }; $ok = $false; $ST.sd0 = $sd; if (Pairs ($n * 2) dev 1000 $a $b "$raw.worse") { $w = @(Stats "$raw.worse"); $ok = @($w | Where-Object { $_.goal -and $_.gain -lt -2 * $_.se }).Count -gt 0 }; Line '민감도' $ok '일부러 악화시킨 코드의 구별'
       # Metrics such as accuracy do not vary between identical copies, only between inputs once the code differs.
       if ($ok) { $need = 0; foreach ($m in $w) { if ($m.goal) { $need = [Math]::Max($need, [Math]::Ceiling([Math]::Pow($m.sd / $m.min, 2))) } }; if ($need -gt $n) { $n = [int][Math]::Min($max, $need); Say "반복 횟수: $($n)쌍, 코드가 바뀔 때 입력마다 달라지는 차이를 반영" } }
-      W $b checkout -qf HEAD '--' .; Clean $b; Prepare $b cheat; Line '속임수' (-not (Correct $b)) '빈 결과나 고정값을 반환하는 코드의 정확성 검사 결과' }
+      W $b checkout -qf HEAD '--' .; Clean $b; $x = Prepare $b cheat; Line '속임수' (-not $x -or -not (Correct $b)) '빈 결과나 고정값을 반환하는 코드의 정확성 검사 결과' }
   }
   foreach ($x in @($Envs | Select-Object -Skip 1)) { $script:EnvName = $x; Line "환경 $x" ($null -ne (Measure-Code $a dev 1001)) '처음 코드의 측정' }; if ($Envs.Count) { $script:EnvName = $Envs[0] }
   # The values stay hidden; only whether the original code can be measured is shown.
@@ -245,7 +253,7 @@ function Record($o, $c0, $parent, $merged, $extra) { # measures commit $c0 again
   if ($r.v -eq 'accepted') { $m = 0; $next = $cand; if ($Kind -eq 'pareto') { Write-Vec "$State/front/$Id" $s; Write-Vec "$State/acc/$Id" $s; Write-Text "$State/acc/$Id.commit" $cand; foreach ($f in $r.drop) { Remove-Item "$State/front/$f"; G update-ref -d "$Refs/frontier/$f" }; G update-ref "$Refs/frontier/$Id" $cand } else { G update-ref $Trunk $cand $tr }; Save since ([int]$ST.since + 1); if ($Merge) { $gone = "$($ST["open.$Merge"])" -split ','; $sent = "$from" -split ','; Save "in.$Merge" $merged "open.$Merge" (@($gone | Where-Object { $_ -and $sent -notcontains $_ }) -join ',') } }
   elseif ($r.v -eq 'kept') { $m = 0; G update-ref $Line $cand $tr; Save "open.$WK" ((@("$($ST["open.$WK"])" -split ',' | Where-Object { $_ }) + $Id) -join ',') }
   elseif ($r.v -in 'supported', 'refuted', 'unresolved') { if ($r.v -eq 'unresolved') { $m++ } else { $m = 0 }; G update-ref $Trunk $cand $tr; $cand = $measured; G update-ref "$Refs/measured/$($Id.ToString('0000'))" $cand } else { $m++; if ($Merge -and $r.v -eq 'rejected') { Save "refused.$Merge" $merged } }
-  if ($Kind -ne 'pareto') { $next = Rev $Line }; if ($Line -ne $Trunk -and -not (Test-Pending $WK)) { $next = Rev $Trunk; G update-ref $Line $next; Save "in.$WK" $next }; Save miss $m; if (-not $Merge) { Add-Text "$State/approach.tsv" "$($o.approach)`t$($r.v)`n" }; if (-not $cand) { $cand = $c0 }
+  if ($Kind -ne 'pareto') { $next = Rev $Line }; if ($Line -ne $Trunk -and -not (Test-Pending $WK)) { $next = Rev $Trunk; G update-ref $Line $next; Save "in.$WK" $next "open.$WK" '' }; Save miss $m; if (-not $Merge) { Add-Text "$State/approach.tsv" "$($o.approach)`t$($r.v)`n" }; if (-not $cand) { $cand = $c0 }
   $body = "$head,`"commit`":`"$cand`",`"verdict`":`"$($r.v)`",`"reason`":$(Js $r.why),`"dropped`":[$($r.drop -join ',')],`"metrics`":{$(MJson $s)},`"secs`":$((Now) - $t0)"
   Ledger ledger.jsonl $body; Remove-Item "$State/running/$Id"; Write-Text "$State/note.tmp.$PID" "{$body}"; G notes --ref=autoresearch add -f -F "$State/note.tmp.$PID" $c0; Remove-Item "$State/note.tmp.$PID"
   $was = if ($Merge) { $parent } else { $c0 }; W $WT add -A; $f = "$(W $WT write-tree)"; if ($f -ne (Rev "$was^{tree}")) { $u = "$Refs/unmeasured/$($Id.ToString('0000'))"; G update-ref $u (Commit $f $was "autoresearch($Name): 시도 $Id 측정 중에 수정한 내용`n"); Say "측정하는 동안 수정한 내용은 시도에 포함되지 않았습니다. git cherry-pick -n $($u)으로 가져올 수 있습니다." }
@@ -268,14 +276,14 @@ function Cmd-Sync { # brings the latest trunk into this worker's branch
   if ($t -eq $base) { Say '이미 최신 trunk를 포함합니다.'; return }; $ok = $true; $c1 = $t
   if ($l -ne $base) { $tree = @(G merge-tree --write-tree "--merge-base=$base" $t $l)[0]; $ok = -not $rc; if ("$tree" -notmatch '^[0-9a-f]{40,}$') { Die '최신 trunk를 적용하지 못했습니다.' }; if ($ok) { $c1 = Commit $tree $t "autoresearch($Name): 작업자 $($WK)의 변경을 최신 trunk에 적용`n"; Occupy; $b = Place cand $c1; $ok = $b -and (Correct $b); Give-Back } }
   Lock "$State/lock.commit"; if ($t -ne (Rev $Trunk)) { Die '적용하는 동안 trunk가 변경되었습니다. 다시 실행하십시오.' }
-  if ($ok) { G update-ref $line $c1; Save "in.$WK" $t; W $WT reset -q --hard $c1; Say '최신 trunk를 적용했습니다.'; return }
+  if ($ok) { G update-ref $line $c1; Save "in.$WK" $t; if ($ST["refused.$WK"] -eq $l) { Save "refused.$WK" $c1 }; W $WT reset -q --hard $c1; Say '최신 trunk를 적용했습니다.'; return }
   G update-ref $old $l; G update-ref $line $t; Save "in.$WK" $t; W $WT reset -q --hard $t; W $WT read-tree -u --reset $tree; W $WT reset -q
   Say "이 작업자의 변경이 최신 trunk와 맞지 않습니다. worktree에 두 변경을 합친 상태로 두었으니, 아래 파일을 고친 뒤 ar.sh trial로 측정하십시오. 이전 상태: $old"; foreach ($f in W $WT -c core.quotePath=false status --porcelain) { $f = $f.Substring(3); Say "  $f$(if ((Test-Path -PathType Leaf -LiteralPath "$WT/$f") -and (Read-Text "$WT/$f") -match '(?m)^<<<<<<< ') { ' (충돌)' })" }
 }
 function Cmd-Probe { # one development measurement of the current files. It is not a trial: nothing is judged or counted
   Load; Pulse; Approved; if ($ST.phase -ne 'run') { Die "시도를 진행할 수 있는 단계가 아닙니다: $($ST.phase)" }; $o = Options ('seed', 'hypothesis') $args; $seed = if ($o.seed) { $o.seed } else { '1001' }; if ($seed -notmatch '^\d{1,5}$') { Die "--seed는 100000보다 작은 정수여야 합니다: $seed" }; $script:Hyp = "$($o.hypothesis)"; $script:Tag = "probe-w$WK"
   W $WT add -A; $c1 = Commit "$(W $WT write-tree)" "$(W $WT rev-parse HEAD)" "probe`n"; W $WT reset -q; if ((Rev "$($c1):.autoresearch") -ne $ST.hash) { Die '평가 코드나 계약서가 승인된 내용과 다릅니다.' }
-  Occupy; $b = Place cand $c1; if (-not $b) { Die "build 실패: $(Tail $Err)" }; $v = Measure-Code $b dev $seed; if ($null -eq $v) { Say "측정 실패: $(Tail $Err)" }; Say "측정 로그: $OutDir/$Tag/$seed-after"; if ($null -eq $v) { Remove-Locks; exit 1 }
+  Occupy; $b = Place cand $c1; if (-not $b) { Die "build 실패: $(Tail $Err)" }; $v = Measure-Code $b dev $seed; if ($null -eq $v) { Say "측정 실패: $(Tail $Err)" } else { foreach ($m in $v.Keys) { Say "$m $($v[$m])" } }; Say "측정 로그: $OutDir/$Tag/$seed-after"; if ($null -eq $v) { Remove-Locks; exit 1 }
 }
 function Audit-Die { Save audits ([int]$ST.audits + 1); Die '감사 측정에 실패했습니다. 측정 명령과 실행 환경을 확인하십시오. 다음 감사에서 새 입력으로 다시 측정합니다.' }
 function Audit-Pairs($a, $b, $raw) { # false when the candidate itself fails on audit inputs, which is a failed audit
@@ -308,7 +316,7 @@ function Audit($final) {
   Say "감사: $(if ($pass) { '통과' } else { if ($back) { "불합격, 시도 $($back -join ',') 제외" } else { '불합격, 변경을 하나씩 다시 감사해 모두 유지' } })$(if ($restored) { ", 구성 $($restored -join ',') 복구" }). 다음 감사는 $($p)회 채택 후"
 }
 function Cmd-Start { Load; Pulse; Approved; if ($Kind -ne 'pareto') { Die '지표가 여러 개인 실험에서만 사용합니다.' }; $c1 = if ($args[0] -eq '0') { $ST.base } else { Rev "$Refs/frontier/$($args[0])" }; if (-not $c1) { Die "프런티어에 없는 구성입니다: $($args[0])" }; if (W $WT status --porcelain) { Die '측정하지 않은 변경이 있습니다.' }; W $WT reset -q --hard $c1; Say "출발점: 구성 $($args[0])" }
-function Cmd-Note { Load; $t = "$($args[0])"; if (-not $t) { Die '사용법: ar.sh note <교훈>' }; $l = @(Read-Rows "$State/lessons.md") + "- $($t.Substring(0, [Math]::Min(200, $t.Length)))"; Write-Text "$State/lessons.md" ((($l | Select-Object -Last 40) -join "`n") + "`n") }
+function Cmd-Note { Load; $t = "$($args[0])"; if (-not $t) { Die '사용법: ar.sh note <교훈>' }; Lock "$State/lock.vars"; $l = @(Read-Rows "$State/lessons.md") + "- $($t.Substring(0, [Math]::Min(200, $t.Length)))"; Write-Text "$State/lessons.md" ((($l | Select-Object -Last 40) -join "`n") + "`n") }
 function Cmd-Status {
   Load; if (-not (Test-Path "$State/contract.conf")) { Say '단계: 계약서 작성'; return }; Read-Contract "$State/contract.conf"; Say "실험: $Name ($($C['goal.summary']))"; Say "단계: $($ST.phase), 시도 $(Tried)회 완료, 예산 $($C['budget.trials'])회, 채택 없이 $($ST.miss)회"; Say "진행 보고서: $ArHome/reports/$(Split-Path -Leaf $State).html"
   if ($WK -ne '0') { Say "이 worktree: 작업자 $WK" }
@@ -318,23 +326,23 @@ function Cmd-Status {
   if (-not $Swarm) { Read-Rows "$State/approach.tsv" | ForEach-Object { , ($_ -split "`t") } | Group-Object { $_[0] } | ForEach-Object { Say "접근 방식 $($_.Name): $($_.Count)회 시도, $(@($_.Group | Where-Object { $_[1] -in 'accepted', 'kept', 'supported' }).Count)회 채택" } }
   Read-Rows "$State/ledger.jsonl" | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.type -eq 'trial' } | Select-Object -Last $(if ($args[0]) { [int]$args[0] } else { 10 }) | ForEach-Object { Say "#$($_.id) [$($_.approach)] $($_.title): $($_.verdict), $($_.reason)" }; if (Test-Path "$State/lessons.md") { Say '교훈:'; Say (Read-Text "$State/lessons.md").TrimEnd() }
 }
-function Cmd-Worker { # creates worktrees and branches for the given number of workers
+function Cmd-Worker { # creates worktrees and branches for the given number of workers. A worktree left by an interrupted run is replaced
   Load; Pulse; Approved; Orchestrator; if ($ST.phase -ne 'run') { Die '자격 시험을 통과한 뒤에 작업자를 추가할 수 있습니다.' }; $script:Main = $ST.main; $n = if ($args[0]) { "$($args[0])" } else { '1' }; if ($n -notmatch '^[1-9]\d*$') { Die '사용법: ar.sh worker [개수]' }; Lock "$State/lock.commit"; Load; if ([int]$ST.workers + [int]$n -gt $Swarm) { Die "계약서에서 허용한 작업자는 $($Swarm)개입니다. 현재 $([int]$ST.workers)개입니다." }
-  for ($i = 0; $i -lt [int]$n; $i++) { $k = [int]$ST.workers + 1; $d = "$($script:Main)/.claude/worktrees/ar-$Name-w$k"; Add-Tree $d $k; [void][IO.Directory]::CreateDirectory("$d/.ar-report"); if ($Lane) { G update-ref (Branch $k) $Trunk; Save "in.$k" (Rev $Trunk) }; Save workers $k; Write-Text "$State/guard.list" (Guard-List); Register run; Say "작업자 $($k)의 worktree: $d" }
+  for ($i = 0; $i -lt [int]$n; $i++) { $k = [int]$ST.workers + 1; $d = "$($script:Main)/.claude/worktrees/ar-$Name-w$k"; [void](G worktree remove -f -f $d); Add-Tree $d $k; [void][IO.Directory]::CreateDirectory("$d/.ar-report"); if ($Lane) { G update-ref (Branch $k) $Trunk; Save "in.$k" (Rev $Trunk) }; Save workers $k; Write-Text "$State/guard.list" (Guard-List); Register run; Say "작업자 $($k)의 worktree: $d" }
 }
 function Cmd-Assign { # gives a worker its approach and prints the prompt for the agent that takes the role
   Load; Pulse; Approved; Orchestrator; $k = "$($args[0])"; $a = "$($args[1])"; if ($k -notmatch '^[1-9]\d*$' -or [int]$k -gt [int]$ST.workers -or -not $a -or $a -match '[\n\t]') { Die '사용법: ar.sh assign <작업자 번호> <접근 방식>' }; foreach ($x in Workers) { if ("$x" -ne $k -and $ST["approach.$x"] -ceq $a) { Say "주의: 작업자 $($x)에게도 같은 접근 방식을 배정했습니다." } }; Save "approach.$k" $a; $x = "$($ST.main)/.claude/worktrees/ar-$Name-w$k"; $i = 0
   Say "아래 내용을 작업자 $($k)을(를) 맡을 서브에이전트의 프롬프트로 전달하십시오."; Say '---'
   Say "autoresearch 실험 '$Name'의 작업자 $($k)입니다. 목표: $($C['goal.summary'] -replace "`n", ' ')"; Say "담당 접근 방식: $a. 이 방식의 변경만 시도합니다."; Say "작업 폴더: $x. 이 폴더에서 다음 범위의 파일만 수정합니다: $($C['scope.editable'] -replace "`n", ', ')"
   Say "명령: powershell -NoProfile -ExecutionPolicy Bypass -File `"$Skill/scripts/ar.ps1`" -C `"$x`" <명령>. 한 번에 하나씩 실행하고, 10분을 넘을 수 있는 측정은 백그라운드로 실행해 끝날 때까지 기다립니다."
-  if ($Lane) { $i++; Say "$i. sync로 최신 trunk를 가져옵니다." }; $i++; Say "$i. status로 다른 작업자의 결과와 교훈을 확인하고, 이미 시도한 내용은 반복하지 않습니다."
+  if ($Lane) { $i++; Say "$i. sync$(if ($ST["refused.$k"] -and $ST["refused.$k"] -eq (Rev (Branch $k))) { ' --reset' })로 최신 trunk를 가져옵니다." }; $i++; Say "$i. status로 다른 작업자의 결과와 교훈을 확인하고, 이미 시도한 내용은 반복하지 않습니다."
   $i++; Say "$i. 변경 하나를 구현하고 trial --title <변경 내용> --why <가설과 예상 효과>로 측정합니다.$(if ($Kind -eq 'research') { ' --hypothesis <실험 이름>도 필요합니다.' }) probe는 판정 없이 한 번 측정해 동작과 로그를 확인할 때 사용합니다."
   $i++; Say "$i. 결과가 나쁘면 출력된 측정 로그 폴더에서 원인을 확인하고, 다른 작업자에게도 도움이 되는 사실은 note로 남깁니다."
   Say '시도를 5회 마치거나 실행기가 더 진행할 수 없다고 하면 끝냅니다. commit, 병합, 종료는 하지 않습니다. 채택된 시도 번호, 실패 원인, 다음에 시도할 만한 방향만 5줄 이내로 보고합니다.'; Say '---'
 }
 function Export-Branch($c1, $branch) { $p = $ST.origin; $ix = "$State/index.tmp"; foreach ($c2 in G rev-list --reverse "$($ST.base)..$c1") { Remove-Item $ix -ErrorAction SilentlyContinue; $env:GIT_INDEX_FILE = $ix; G read-tree $c2; [void](G rm -rq --cached --ignore-unmatch .autoresearch); $t = "$(G write-tree)"; $env:GIT_INDEX_FILE = $null; $p = Commit $t $p ((@(G log -1 --format=%B $c2) -join "`n") + "`n") }; Remove-Item $ix -ErrorAction SilentlyContinue; G update-ref "refs/heads/$branch" $p; Say "결과 브랜치: $branch" }
 function Open-Note { # names the workers whose changes are not on the trunk
-  $o = @(if ($Lane) { Workers | Where-Object { Test-Pending $_ } | ForEach-Object { "작업자 $_(시도 $($ST["open.$_"]))" } }); if ($o.Count) { " 병합하지 않은 변경: $($o -join ', ')." } else { '' }
+  $o = @(if ($Lane) { Workers | Where-Object { (Test-Pending $_) -or $ST["open.$_"] } | ForEach-Object { "작업자 $_(시도 $($ST["open.$_"]))" } }); if ($o.Count) { " 병합하지 않은 변경: $($o -join ', ')." } else { '' }
 }
 function Cmd-Finish {
   $noneLeft = '감사용 입력에서 효과가 확인된 변경이 남지 않아 종료하지 않았습니다. 남은 예산으로 시도를 계속하십시오. 개선 없이 끝내려면 ar.sh finish를 --reason과 함께 다시 실행하십시오.'
@@ -362,7 +370,7 @@ function Cmd-Finish {
   if (-not $pick) { Say '채택된 변경이 없습니다. 확인된 개선 없음으로 보고하십시오.' }; Ledger ledger.jsonl "`"type`":`"sealed`",`"reason`":$(Js $reason),`"results`":[$($out -join ',')]"; Save phase done; W $WT reset -q --hard (Rev $Trunk); Render; Say '다음: ar.sh data로 결과를 내보내고 보고서를 작성하십시오.'
 }
 function Data { $a = if ($ST.phase -eq 'done') { (Read-Rows "$State/audits.jsonl") -join ',' } else { '' }; ("{`"name`":$(Js $Name),`"phase`":`"$($ST.phase)`",`"kind`":`"$Kind`",`"contract`":{$(($C.Keys | Sort-Object | ForEach-Object { "$(Js $_):$(Js $C[$_])" }) -join ',')},`"metrics`":[$(($Keys | ForEach-Object { Js $_ }) -join ',')],`"n`":$([int]$ST.n),`"entries`":[$((Read-Rows "$State/ledger.jsonl") -join ',')],`"audits`":[$a]}`n").Replace('</', '<\/') }
-function Cmd-Data { Load; if (-not (Test-Path "$State/contract.conf")) { Die '승인된 계약서가 없습니다.' }; Read-Contract "$State/contract.conf"; $o = if ($args[0]) { $args[0] } else { "$WT/.ar-report/data.json" }; Write-Text $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($o) (Data); Say $o }
+function Cmd-Data { Load; if (-not (Test-Path "$State/contract.conf")) { Die '승인된 계약서가 없습니다.' }; Read-Contract "$State/contract.conf"; $o = if ($args[0]) { $args[0] } else { "$WT/.ar-report/data.json" }; $p = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($o); if ((Test-Path -LiteralPath $p) -and (Get-Item -LiteralPath $p).Length -and -not (Read-Text $p).StartsWith('{"name":"')) { Die "이미 있는 다른 파일은 덮어쓰지 않습니다: $o" }; Write-Text $p (Data); Say $o }
 function Render { Write-Text "$State/render.$PID" (Read-Text "$Skill/assets/progress.html").Replace('/*DATA*/', (Data)); Move-Item -Force "$State/render.$PID" "$ArHome/reports/$(Split-Path -Leaf $State).html" }
 function Cmd-Report {
   Load; if ($ST.phase -ne 'done') { Die 'ar.sh finish 이후에 보고서를 검사할 수 있습니다.' }; $h = $args[0]; if (-not $h -or -not (Test-Path $h)) { Die '사용법: ar.sh report <report.html>' }; Read-Contract "$State/contract.conf"; Write-Text "$State/report.data" (Data); $r = $h -replace '\.html$', '.review.md'; $exe = (Get-Process -Id $PID).Path
@@ -372,12 +380,12 @@ function Cmd-Report {
 function Cmd-Close {
   Load; Pulse; $script:Main = $ST.main; Main-Only; if ($args[0] -ne '--abandon') { if ($ST.phase -ne 'done') { Die 'ar.sh finish를 먼저 실행하십시오.' }; if (-not $ST.report) { Die '검사를 통과한 보고서가 없습니다. 보고서 없이 끝내려면 --abandon을 사용하십시오.' } }
   $trees = @(Trees); if (Test-Path "$State/contract.conf") { Read-Contract "$State/contract.conf" }
-  if ($ST.envup -and $C['env.teardown']) { foreach ($e in $Envs) { Lock (Env-Lock $e); $d = "$($script:Main)/.claude/worktrees/ar-$Name"; $r = Invoke-Shell $C['env.teardown'] $d @{ AR_ENV = $e; AR_ROOT = $d }; if ($r.rc) { Say "환경을 정리하지 못했습니다. 직접 확인하십시오: ${e}: $(Tail ($r.out + $r.err))" }; Unlock (Env-Lock $e) } }
+  if ($ST.envup -and $C['env.teardown']) { foreach ($e in $Envs) { Lock (Env-Lock $e); $d = "$($script:Main)/.claude/worktrees/ar-$Name"; $r = Invoke-Logged $C['env.teardown'] $d @{ AR_ENV = $e; AR_ROOT = $d }; if ($r.rc) { Say "환경을 정리하지 못했습니다. 직접 확인하십시오: ${e}: $(Tail ($r.out + $r.err))" }; Unlock (Env-Lock $e) } }
   foreach ($k in Workers) { $c1 = Rev (Branch $k); if ($c1) { G update-ref "$Refs/workers/$k" $c1; G update-ref -d (Branch $k) } }
   foreach ($w in $trees) { if (W $w status --porcelain) { W $w add -A; $c1 = Commit "$(W $w write-tree)" "$(W $w rev-parse HEAD)" "autoresearch($Name): 측정하지 않은 변경`n"; $r = "$Refs/unmeasured/$(Split-Path -Leaf $w)"; G update-ref $r $c1; Say "측정하지 않은 변경 보존: $r" }; if (Test-Path "$w/.ar-report") { [void][IO.Directory]::CreateDirectory("$State/report"); Copy-Item -Recurse -Force "$w/.ar-report/*" "$State/report/" } }
   Set-Location $script:Main; [Environment]::CurrentDirectory = $script:Main; foreach ($w in @(Get-ChildItem -Directory "$State/run/*/*" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }) + $trees) { G worktree remove --force $w; if (Test-Path $w) { Say "폴더를 지우지 못했습니다. 다른 폴더로 이동한 뒤 삭제하십시오: $w" } }
   if ($ST.phase -eq 'run') { Read-Contract "$State/contract.conf"; if ($Kind -eq 'single' -and (Rev $Trunk) -ne $ST.base) { Export-Branch (Rev $Trunk) "autoresearch/$Name/unverified"; Say '주의: 봉인 입력으로 확인하지 않은 변경입니다.' } }
-  foreach ($f in Get-ChildItem -File "$ArHome/active") { if ((Read-Rows $f.FullName) -contains "state=$State") { Remove-Item $f.FullName } }; if ($ST.hash) { Remove-Item "$ArHome/pending/$($ST.hash.Substring(0, 6))" -ErrorAction SilentlyContinue }; Save phase closed; Say "실험을 종료했습니다. 시도 이력은 $Refs/trials/에 남아 있습니다."
+  foreach ($f in Get-ChildItem -File "$ArHome/active") { if ((Read-Rows $f.FullName) -contains "state=$State") { Remove-Item $f.FullName } }; Clear-Pending; Save phase closed; Say "실험을 종료했습니다. 시도 이력은 $Refs/trials/에 남아 있습니다."
 }
 $a = @($args); if ($a[0] -eq '-C') { if (-not (Test-Path $a[1])) { Die "폴더가 없습니다: $($a[1])" }; Set-Location $a[1]; $a = @($a | Select-Object -Skip 2) }; [Environment]::CurrentDirectory = (Get-Location).ProviderPath
 $cmd = if ($a.Count) { $a[0] } else { 'help' }; $rest = @($a | Select-Object -Skip 1)

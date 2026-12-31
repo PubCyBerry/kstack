@@ -44,7 +44,7 @@ if ($h.tool -in 'CronCreate', 'ScheduleWakeup', 'Bash', 'PowerShell', 'Monitor')
       if ("$($g['pre'].Value) $f" -match $shell -or (-not $g['q'].Value -and ($b.Contains('$(') -or $b.Contains($tick)))) { "$($g['pre'].Value)<<$f ; $b ;" } else { "$($g['pre'].Value)<< text $f ;" } }) -replace ' ;$', ''
   # Text given to ar.sh options, search patterns, and echo is not a command. A substitution inside double quotes still runs, so it stays.
   $piped = $low -match '\|\s*([^|;&\s]*/)?((ba|z|da|k)?sh|powershell|pwsh|xargs|iex|invoke-expression)([^a-z0-9_]|$)'
-  $scan = [regex]::Replace($low, "(--(?:approach|title|why|source|reason|hypothesis)[\s=]+|ar\.(?:sh|ps1)[""']?\s+(?:-c\s+\S+\s+)?note\s+|(?:rg|[ef]?grep|echo|printf)(?:\s+-\S+)*\s+)$quoted", { param($m) $k = $m.Groups[1].Value; $q = $m.Groups[2].Value
+  $scan = [regex]::Replace($low, "(--(?:approach|title|why|source|reason|hypothesis)[\s=]+|ar\.(?:sh|ps1)[""']?\s+(?:-c\s+(?:""[^""]*""|'[^']*'|\S+)\s+)?(?:note|assign\s+\d+)\s+|(?:rg|[ef]?grep|echo|printf)(?:\s+-\S+)*\s+)$quoted", { param($m) $k = $m.Groups[1].Value; $q = $m.Groups[2].Value
       $k + $(if ($k -match '--files|--regexp=' -or ($piped -and $k -match '^(echo|printf)')) { $q } elseif ($q[0] -eq '"' -and ($q.Contains('$(') -or $q.Contains($tick))) { " $($q.Trim('"')) " } else { ' text ' }) })
   # Simple assignments, such as w=/path; cd "$w", are filled in.
   foreach ($m in [regex]::Matches($scan, '(?:^|[;|&])\s*(?:export\s+)?\$?([a-z_][a-z0-9_]*)\s?=\s?(' + $quoted + '|[^\s;|&"'']+)')) { $v = $m.Groups[2].Value -replace '["'']', ''; if ($v -match '[$\x60]') { continue }; $k = $m.Groups[1].Value; $scan = [regex]::Replace($scan, ('\$(\{' + $k + '\}|' + $k + '(?![a-z0-9_]))'), { param($x) $v }) }
@@ -94,7 +94,7 @@ if ($h.tool -in 'CronCreate', 'ScheduleWakeup', 'Bash', 'PowerShell', 'Monitor')
     # restore, apply, checkout --, and cherry-pick -n change files, so they must run inside an experiment worktree.
     if (-not $at) { Deny '명령을 실행하는 폴더를 확인하지 못했습니다.' }; if (-not (Test-Under (Format-Path $at) $trees)) { Deny "git $sub은 실험용 worktree 안에서만 실행할 수 있습니다: $trees" }
   }
-  if ($swarm -and $h.agent -and $low -match 'ar\.(?:sh|ps1)["'']?\s+(?:-c\s+(?:"[^"]*"|''[^'']*''|\S+)\s+)?["'']?(contract|attach|qualify|worker|assign|merge|finish|report|close)([^a-z]|$)') { Deny "조정자만 실행할 수 있는 명령입니다: $($Matches[1]). 작업자는 결과를 보고하고, 이 명령은 메인 에이전트가 실행합니다." }
+  if ($swarm -and $h.agent -and $scan -match 'ar\.(?:sh|ps1)["'']?\s+(?:-c\s+(?:"[^"]*"|''[^'']*''|\S+)\s+)?["'']?(contract|attach|qualify|worker|assign|merge|finish|report|close)([^a-z]|$)') { Deny "조정자만 실행할 수 있는 명령입니다: $($Matches[1]). 작업자는 결과를 보고하고, 이 명령은 메인 에이전트가 실행합니다." }
   if ($low -match 'ar\.(sh|ps1)') { [void][IO.Directory]::CreateDirectory("$state/pulse"); Write-Text "$state/pulse/$([guid]::NewGuid())" "$($h.sid)`n" }
 }
 exit 0

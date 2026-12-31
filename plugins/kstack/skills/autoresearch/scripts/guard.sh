@@ -62,8 +62,8 @@ case "$tool" in
     # Text given to ar.sh options, search patterns, and echo is not a command. A substitution inside double quotes still runs, so it stays.
     piped=; [[ $low =~ \|[[:space:]]*([^\|\;\&[:space:]]*/)?((ba|z|da|k)?sh|powershell|pwsh|xargs|iex|invoke-expression)([^a-z0-9_]|$) ]] && piped=1
     out=; rest="$low"
-    while [[ $rest =~ (--(approach|title|why|source|reason|hypothesis)[[:space:]=]+|ar\.(sh|ps1)[\"\']?[[:space:]]+(-c[[:space:]]+[^[:space:]]+[[:space:]]+)?note[[:space:]]+|(rg|[ef]?grep|echo|printf)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)(\"[^\"]*\"|\'[^\']*\')(.*)$ ]]; do
-      m="${BASH_REMATCH[1]}"; q="${BASH_REMATCH[7]}"; tail="${BASH_REMATCH[8]}"; out+="${rest%"${BASH_REMATCH[0]}"}$m"; rest="$tail"
+    while [[ $rest =~ (--(approach|title|why|source|reason|hypothesis)[[:space:]=]+|ar\.(sh|ps1)[\"\']?[[:space:]]+(-c[[:space:]]+(\"[^\"]*\"|\'[^\']*\'|[^[:space:]]+)[[:space:]]+)?(note|assign[[:space:]]+[0-9]+)[[:space:]]+|(rg|[ef]?grep|echo|printf)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)(\"[^\"]*\"|\'[^\']*\')(.*)$ ]]; do
+      m="${BASH_REMATCH[1]}"; q="${BASH_REMATCH[9]}"; tail="${BASH_REMATCH[10]}"; out+="${rest%"${BASH_REMATCH[0]}"}$m"; rest="$tail"
       if [[ $m == *--files* || $m == *--regexp=* || ( -n $piped && ( $m == echo* || $m == printf* ) ) ]]; then out+="$q"; elif [[ $q == \"* && ( $q == *'$('* || $q == *'`'* ) ]]; then out+=" ${q:1:${#q}-2} "; else out+=" text "; fi
     done; scan="$out$rest"
     # Simple assignments, such as w=/path; cd "$w", are filled in.
@@ -132,7 +132,7 @@ case "$tool" in
       [ -n "$at" ] || deny "명령을 실행하는 폴더를 확인하지 못했습니다."; norm "$at"; ok=; for t in "${trees[@]}"; do [[ $V == "$t" || $V == "$t"/* ]] && ok=1; done
       [ -n "$ok" ] || deny "git $sub은 실험용 worktree 안에서만 실행할 수 있습니다: ${trees[*]}"
     done
-    [[ -n $swarm && -n $agent && $low =~ ar\.(sh|ps1)[\"\']?[[:space:]]+(-c[[:space:]]+(\"[^\"]*\"|\'[^\']*\'|[^[:space:]]+)[[:space:]]+)?[\"\']?(contract|attach|qualify|worker|assign|merge|finish|report|close)([^a-z]|$) ]] && deny "조정자만 실행할 수 있는 명령입니다: ${BASH_REMATCH[4]}. 작업자는 결과를 보고하고, 이 명령은 메인 에이전트가 실행합니다."
+    [[ -n $swarm && -n $agent && $scan =~ ar\.(sh|ps1)[\"\']?[[:space:]]+(-c[[:space:]]+(\"[^\"]*\"|\'[^\']*\'|[^[:space:]]+)[[:space:]]+)?[\"\']?(contract|attach|qualify|worker|assign|merge|finish|report|close)([^a-z]|$) ]] && deny "조정자만 실행할 수 있는 명령입니다: ${BASH_REMATCH[4]}. 작업자는 결과를 보고하고, 이 명령은 메인 에이전트가 실행합니다."
     [[ $low =~ ar\.(sh|ps1) ]] && { [ -d "$state/pulse" ] || mkdir -p "$state/pulse"; printf '%s\n' "$sid" > "$state/pulse/$$-$RANDOM$RANDOM"; };;
 esac
 exit 0

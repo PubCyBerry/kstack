@@ -11,8 +11,8 @@ if [ "$prompt" = "autoresearch 해제" ]; then
   say "autoresearch: 이 세션의 실험 제한을 해제했습니다. 실험을 재개하려면 ar.sh attach를 실행한 뒤 다시 승인받아야 합니다."
 fi
 [[ $prompt =~ ^(승인|approve)\ ([0-9a-f]{6})$ ]] || exit 0
-code="${BASH_REMATCH[2]}"; pend="$AR_HOME/pending/$code"
-[ -f "$pend" ] || say "autoresearch: 승인 코드 $code에 해당하는 계약서가 없습니다. 계약서가 바뀌었다면 새 코드로 승인받아야 합니다."
+code="${BASH_REMATCH[2]}"; pend="$AR_HOME/pending/$code-$sid"
+[ -f "$pend" ] || say "autoresearch: 승인 코드 $code에 해당하는 계약서가 이 세션에 없습니다. 계약서가 바뀌었다면 새 코드로 승인받아야 합니다."
 IFS= read -r state < "$pend"; hash=; phase=
 while IFS='=' read -r k v; do case "$k" in hash) hash="$v";; phase) phase="$v";; esac; done < "$state/vars"
 [ "${hash:0:6}" = "$code" ] || say "autoresearch: 계약서가 바뀌어 승인 코드 $code를 쓸 수 없습니다."
