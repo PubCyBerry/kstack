@@ -81,7 +81,7 @@ metadata:
 ## 4. 종료
 
 1. 작성 과정을 모르는 서브에이전트에게 채택된 변경의 diff만 전달해, 특정 입력에 맞춘 코드가 있는지 확인받는다. 문제가 있으면 고쳐서 시도로 측정한다. 그다음 `ar.sh finish`를 실행한다. 예산이 남아 있으면 `--reason`에 사유를 적고, 지표가 여러 개이면 `--pick 3,9`처럼 활용 목적이 다른 대표 구성을 최대 3개 고른다. 측정이 중단되면 `ar.sh finish`를 다시 실행한다. 종료할 때의 감사에서 남는 변경이 없고 예산이 남아 있으면 종료하지 않으므로 시도를 계속한다. 실행기가 효과 없는 변경을 정리하고, 봉인 입력을 한 번 측정한 뒤 `autoresearch/<이름>/result` 브랜치를 만든다.
-2. `ar.sh data`로 결과를 내보내고, `write-document` skill의 `research-report` 규칙과 `references/report-rules.md`에 따라 `.ar-report/report.html`을 작성한다. 견본은 `check-report.sh`로 캡처해서 본다. 그림은 `references/drawing-figures.md`를 참고한다.
+2. `ar.sh data`로 결과를 내보내고, `write-document` skill의 `research-report` 규칙과 `references/report-rules.md`에 따라 `.ar-report/report.html`을 작성한다. 작성하기 전에 견본을 `check-report.sh`로 캡처해 이미지를 직접 열어 보고, 섹션마다 움직임과 조작을 정한 구성안을 만든다. 정지 그래프와 표만으로 끝내지 않는다. 그림과 동작 재생은 `references/drawing-figures.md`를 참고한다.
 3. 규칙 문서의 "작성과 검수 순서"에 따라 자동 검사와 서브에이전트 검수를 거친다. `ar.sh report .ar-report/report.html`이 통과해야 끝난다.
 4. 최종 보고서를 사용자에게 전달하고, 원래 저장소 폴더로 이동해 `ar.sh -C <worktree> close`를 실행한다. Windows에서는 현재 폴더를 삭제할 수 없기 때문이다. main 병합, push, PR 생성은 사용자가 요청할 때만 한다.
 

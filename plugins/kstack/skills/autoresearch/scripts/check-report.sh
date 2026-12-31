@@ -18,10 +18,11 @@ tmp="$(mktemp -d)"; tmp="$(cd "$tmp" && { pwd -W 2>/dev/null || pwd; })"; trap '
 # Reduced motion shows every element at once; entrance animations would leave blank areas in the captures.
 run() { timeout 90 "$B" --headless=new --disable-gpu --no-sandbox --no-first-run --hide-scrollbars --force-prefers-reduced-motion --allow-file-access-from-files --user-data-dir="$tmp/$1" "${@:2}" 2>/dev/null; }
 { printf '<!doctype html><meta charset="utf-8"><body style="margin:0"><pre id="result"></pre><script type="text/plain" id="report">'; sed 's#</script#<\\/script#g' "$abs"; printf '</script><script>window.EXPECT='; [ -n "$data" ] && cat "$data" || printf null; printf '</script><script>'; cat "$here/check.js"; printf '</script>'; } > "$tmp/check.html"
-if [ -n "$shots" ]; then # 1440-1.png, 1440-2.png, ... are full screens; 390.png and dark.png put all screens side by side
-  mkdir -p "$shots"; s="$(cd "$shots" && { pwd -W 2>/dev/null || pwd; })"; rm -f "$s"/1440-*.png "$s"/390.png "$s"/dark.png; page="file:///$(cd "$here" && { pwd -W 2>/dev/null || pwd; } | sed 's#^/##')/shots.html#src=file:///${abs#/}"
+if [ -n "$shots" ]; then # 1440-1.png, 1440-2.png, ... are full screens; 390.png and dark.png put all screens side by side; demo.png shows the start, middle, and end of each demo
+  mkdir -p "$shots"; s="$(cd "$shots" && { pwd -W 2>/dev/null || pwd; })"; rm -f "$s"/1440-*.png "$s"/390.png "$s"/dark.png "$s"/demo.png; page="file:///$(cd "$here" && { pwd -W 2>/dev/null || pwd; } | sed 's#^/##')/shots.html#src=file:///${abs#/}"
   high="$(run h --window-size=1500,1000 --virtual-time-budget=8000 --dump-dom "$page")"; screens() { local h; h="$(printf '%s' "$high" | sed -n "s/.*HEIGHT $1 \([0-9]*\);.*/\1/p" | head -n 1)"; h=$(((${h:-2000} + 1999) / 2000)); echo $((h > 12 ? 12 : h)); }
   shot() { run "s$1" --window-size="$2,2000" --force-device-scale-factor="$3" --blink-settings=preferredColorScheme="$4" --virtual-time-budget=8000 --screenshot="$s/$1.png" "$page&$5" >/dev/null; }
+  k="$(printf '%s' "$high" | sed -n 's/.*DEMO \([0-9]*\);.*/\1/p' | head -n 1)"; k="${k:-0}"; [ "$k" -le 4 ] || k=4; [ "$k" = 0 ] || run demo --window-size="2724,$((k * 772 - 12))" --force-device-scale-factor=0.6 --virtual-time-budget=12000 --screenshot="$s/demo.png" "$page&w=900&demo=$k" >/dev/null
   d="$(screens 1440)"; m="$(screens 390)"; shot 390 $((m * 402 - 12)) 1 1 "w=390&from=0&n=$m" & shot dark $((d * 1452 - 12)) 0.5 0 "w=1440&from=0&n=$d" & wait
   for ((i = 1; i <= d; i++)); do shot "1440-$i" 1440 1 1 "w=1440&from=$((i - 1))&n=1" & [ $((i % 3)) != 0 ] || wait; done; wait; echo "캡처: $s"
 fi

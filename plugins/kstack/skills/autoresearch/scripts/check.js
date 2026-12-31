@@ -26,7 +26,7 @@ function words(d) {
   const nodes = textNodes(d).filter(n => !n.parentElement.closest("code,pre,[data-example]")), all = nodes.map(n => n.textContent.trim());
   const rules = [["W3", /개선\s?(전|후)(?![가-힣])/, "'Before/After'로 표기"], ["W4", /\d+\s?\/\s?\d+\s?(회|건|번|개)/, "뜻이 모호한 표기"], ["W5", /변화량\s*\(|\([−-]\s?[:=]/, "기호를 설명하는 이름"], ["W9", /[·〃—–]/, "사용하지 않는 기호"], ["G2", /(세로|가로)축은/, "축을 설명하는 문장"], ["W6", /(^|\s)[-−]\s?\d[\d.,]*\s?(ms|초|MB|GB|%)?\s?(단축|감소|절감)/, "부호와 방향을 함께 표기"]];
   for (const t of all) for (const [r, re, m] of rules) if (re.test(t)) fail(r, "all", `${m}: "${t.slice(0, 50)}"`);
-  d.querySelectorAll("button,a,[role=button]").forEach(e => { if (/다시\s?재생|replay/i.test(e.textContent + (e.getAttribute("aria-label") || "") + e.title)) fail("M4", "all", `그래프 다시 재생 기능: ${name(e)}`); });
+  d.querySelectorAll("button,a,[role=button]").forEach(e => { if (!e.closest("[data-demo]") && /다시\s?재생|replay/i.test(e.textContent + (e.getAttribute("aria-label") || "") + e.title)) fail("M4", "all", `그래프 다시 재생 기능: ${name(e)}`); });
   const once = new Map(); d.querySelectorAll("p,li,figcaption,h2,h3,dd").forEach(e => { if (!seen(e) || e.closest("nav,[data-example],pre,[data-axis],[data-legend]") || e.querySelector("p,li")) return; const c = e.closest("[data-chart]"), at = c ? `${c.dataset.chart}: ` : ""; for (const s of e.textContent.split(/(?<=[.!?])\s+|\n/)) { const k = s.trim().replace(/\s+/g, " "); if (k.length < 18) continue; if (once.has(at + k)) fail("C5", "all", `같은 문장이 반복됨: "${k.slice(0, 50)}"`); once.set(at + k, 1); } });
   d.querySelectorAll("p").forEach(e => { const t = e.textContent.trim(); if (seen(e) && t.length > 220 && !e.closest("[data-example]")) fail("W7", "all", `긴 문단(${t.length}자): "${t.slice(0, 40)}"`); });
 }
@@ -48,6 +48,21 @@ function structure(d, sealed) {
   const toc = d.querySelector("nav[data-toc]"); if (!toc) fail("L1", "all", "목차(nav[data-toc])가 없음"); else { d.querySelectorAll("h2").forEach(h => { const id = h.id || h.closest("[id]")?.id; if (seen(h) && !(id && toc.querySelector(`a[href="#${CSS.escape(id)}"]`))) fail("L1", "all", `목차에 없는 제목: "${h.textContent.trim().slice(0, 30)}"`); }); if (!d.querySelector("button[aria-expanded]")) fail("L1", "all", "목차를 접고 펼치는 버튼(aria-expanded)이 없음"); }
   d.querySelectorAll("section").forEach(s => { if (seen(s) && s.textContent.replace(/\s+/g, "").length > 700 && !s.querySelector("svg,img,video,canvas,table,[data-plot]")) fail("G1", "all", `그림 없이 글로만 이어지는 섹션: ${name(s.querySelector("h2,h3") || s)}`); });
   d.querySelectorAll("video[controls]").forEach(() => fail("M5", "all", "내용을 가리는 기본 조작부(controls)를 사용함"));
+}
+// A static picture passes every other rule, so charts must answer the pointer and demos their controls.
+async function alive(d) {
+  const W = d.defaultView; let n = 0; const mo = new W.MutationObserver(l => n += l.length); mo.observe(d.body, { subtree: true, childList: true, attributes: true, characterData: true });
+  const look = e => [...e.querySelectorAll("canvas")].map(c => { try { return c.toDataURL(); } catch { return ""; } }).join(), changed = async (e, f, ms = 150) => { const a = look(e); n = 0; f(); await wait(ms); return n > 0 || look(e) !== a; };
+  const charts = [...d.querySelectorAll("[data-chart]")].filter(seen), demos = [...d.querySelectorAll("[data-demo]")].filter(seen); let any = await changed(d.body, () => {}, 300);
+  for (const c of charts) { if (any) break; const p = c.querySelector("[data-plot]") || c; p.scrollIntoView({ block: "center", behavior: "instant" }); await wait(80); const r = p.getBoundingClientRect();
+    any = await changed(c, () => { for (let i = 0; i < 24; i++) for (let j = 0; j < 12; j++) { const x = r.left + (i + .5) * r.width / 24, y = r.top + (j + .5) * r.height / 12, t = d.elementFromPoint(x, y); if (t && c.contains(t)) for (const k of ["pointerover", "pointerenter", "pointermove", "mouseover", "mouseenter", "mousemove"]) t.dispatchEvent(new W[k[0] === "p" ? "PointerEvent" : "MouseEvent"](k, { bubbles: !/enter/.test(k), clientX: x, clientY: y, view: W })); } }); }
+  if (charts.length && !any) fail("M4", "all", "포인터에 반응해 값을 보여 주는 그래프가 없음");
+  if (!demos.length && !(d.body.dataset.noDemo || "").trim()) fail("M7", "all", "실제 동작을 재생하는 요소(data-demo)가 없음");
+  for (const m of demos) { if (m.querySelector("video")) continue; m.scrollIntoView({ block: "center", behavior: "instant" }); await wait(80); let ok = false;
+    for (const r of m.querySelectorAll("input[type=range]")) ok ||= await changed(m, () => { r.value = r.max || 100; r.dispatchEvent(new W.Event("input", { bubbles: true })); r.dispatchEvent(new W.Event("change", { bubbles: true })); });
+    for (const b of m.querySelectorAll("button:not(:disabled)")) ok ||= await changed(m, () => b.click(), 600);
+    if (!ok) fail("M7", "all", `조작해도 움직이지 않는 데모: "${m.dataset.demo}"`); }
+  mo.disconnect();
 }
 function layout(d, w) {
   const win = d.defaultView, root = d.documentElement; if (root.scrollWidth > root.clientWidth + 1) fail("L2", w, `페이지가 가로로 ${root.scrollWidth - root.clientWidth}px 넘침`);
@@ -73,7 +88,7 @@ function contrast(d, mode) {
     const inject = `<script>addEventListener("error",e=>parent.postMessage("ERR "+e.message,"*"));addEventListener("unhandledrejection",e=>parent.postMessage("ERR "+e.reason,"*"))<\/script>`, on = e => String(e.data).startsWith("ERR ") && !/ResizeObserver loop/.test(e.data) && fail("L2", w, "스크립트 오류: " + e.data.slice(4)); addEventListener("message", on);
     f.srcdoc = HTML.replace(/<head[^>]*>|<!doctype[^>]*>/i, m => m + inject); await new Promise(r => f.onload = r); const d = f.contentDocument; await wait(300);
     for (let y = 0; y < d.documentElement.scrollHeight; y += 700) { f.contentWindow.scrollTo(0, y); await wait(60); } await wait(2200); f.contentWindow.scrollTo(0, 0); await wait(100);
-    shown = new WeakMap(); sized = new WeakMap(); sideways = new WeakMap(); if (mode === "light") layout(d, w); if (w === 1440) contrast(d, mode); if (w === 1440 && mode === "light") { words(d); structure(d); if (d.getAnimations().some(a => a.effect?.getTiming().iterations === Infinity)) fail("M4", "all", "끝나지 않는 애니메이션이 있음"); }
+    shown = new WeakMap(); sized = new WeakMap(); sideways = new WeakMap(); if (mode === "light") layout(d, w); if (w === 1440) contrast(d, mode); if (w === 1440 && mode === "light") { words(d); structure(d); if (d.getAnimations().some(a => a.effect?.getTiming().iterations === Infinity)) fail("M4", "all", "끝나지 않는 애니메이션이 있음"); await alive(d); }
     if (d.body.innerText.trim().length < 40) fail("L2", w, "내용이 표시되지 않음"); removeEventListener("message", on); f.remove();
   }
   } catch (e) { crash = "CHECK-ERROR " + e.stack; }
