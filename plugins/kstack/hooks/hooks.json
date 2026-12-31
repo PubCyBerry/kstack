@@ -8,6 +8,25 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/temporal-context.sh\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null\nfor f in \"$HOME\"/.kstack/autoresearch/active/* \"$HOME\"/.kstack/autoresearch/pending/*; do [ -e \"$f\" ] && exec bash \"${CLAUDE_PLUGIN_ROOT}/skills/autoresearch/scripts/approve.sh\"; done; exit 0\n#> > $null\nif ((Test-Path \"$HOME/.kstack/autoresearch/active/*\", \"$HOME/.kstack/autoresearch/pending/*\") -contains $true) { & powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/skills/autoresearch/scripts/approve.ps1\"; exit $LASTEXITCODE }"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit|Read|Grep|Bash|PowerShell|Monitor|CronCreate|ScheduleWakeup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null\nfor f in \"$HOME\"/.kstack/autoresearch/active/*; do [ -e \"$f\" ] || exit 0; [ -n \"$j\" ] || j=\"$(cat)\"; case \"$j\" in *'\"session_id\":\"'\"${f##*/}\"'\"'*) printf %s \"$j\" | bash \"${CLAUDE_PLUGIN_ROOT}/skills/autoresearch/scripts/guard.sh\"; exit $?;; esac; done; exit 0\n#> > $null\nif (Test-Path \"$HOME/.kstack/autoresearch/active/*\") { & powershell -NoProfile -ExecutionPolicy Bypass -File \"${CLAUDE_PLUGIN_ROOT}/skills/autoresearch/scripts/guard.ps1\"; exit $LASTEXITCODE }"
+          }
+        ]
       }
     ]
   }

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 400" font-family="Pretendard,'Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR',sans-serif" font-size="15" fill="#191919">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M1,1L7,4L1,7" fill="none" stroke="#666" stroke-width="1.4"/></marker></defs>
+<rect width="860" height="400" rx="12" fill="#fff"/>
+<g fill="#666" font-size="13.5"><text x="24" y="34">kstack을 켠 모든 세션</text><text x="438" y="34">플러그인의 guard.sh</text><text x="700" y="34">결과</text></g>
+<g fill="#f5f6f7"><rect x="24" y="48" width="230" height="124" rx="10"/><rect x="24" y="196" width="230" height="180" rx="10"/></g>
+<text x="42" y="78" font-weight="600">일반 작업 세션</text><text x="42" y="226" font-weight="600">실험을 승인한 세션</text>
+<g fill="#fff" stroke="#b8b8b8"><rect x="42" y="98" width="194" height="50" rx="6"/><rect x="42" y="244" width="194" height="50" rx="6"/><rect x="42" y="308" width="194" height="50" rx="6"/></g>
+<text x="139" y="128" text-anchor="middle">도구 호출</text><text x="139" y="274" text-anchor="middle">메인 에이전트의 도구 호출</text><text x="139" y="338" text-anchor="middle">서브에이전트의 도구 호출</text>
+<g fill="none" stroke="#666" stroke-width="1.5" marker-end="url(#a)"><path d="M236,123H336"/><path d="M236,269C290,269 290,160 336,148"/><path d="M236,333C304,333 300,180 336,164"/><path d="M516,123H692"/><path d="M426,178V244"/><path d="M516,284C600,284 600,238 692,238"/><path d="M516,310C600,310 600,338 692,338"/></g>
+<g fill="#cce3fd" stroke="#257de0"><rect x="340" y="92" width="174" height="84" rx="8"/><rect x="340" y="250" width="174" height="92" rx="8"/></g>
+<g text-anchor="middle"><text x="427" y="128" font-weight="600">이 세션이</text><text x="427" y="150" font-weight="600">실험 중인가?</text><text x="427" y="291" font-weight="600">경로와 명령어를</text><text x="427" y="313" font-weight="600">규칙과 비교</text></g>
+<text x="534" y="113" font-size="13.5" fill="#666">아니오</text><text x="438" y="218" font-size="13.5" fill="#666">예</text><text x="556" y="228" font-size="13.5" fill="#666">위반 없음</text><text x="566" y="358" font-size="13.5" fill="#666">위반</text>
+<text x="702" y="120" font-weight="600">검사 없이 실행</text><text x="702" y="141" font-size="13.5" fill="#666">약 0.12초 추가</text><text x="702" y="243" font-weight="600">실행</text><text x="702" y="335" font-weight="600" fill="#c02f30">✕ 차단</text><text x="702" y="356" font-size="13.5" fill="#666">이유를 에이전트에 전달</text>
+</svg>

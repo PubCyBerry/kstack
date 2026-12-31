@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0;display:flex;gap:12px;background:#888}iframe{border:0;flex:none;height:2000px;background:#fff}</style><pre id="result" hidden></pre>
+<script>
+// #src=<url>&w=<width>&from=<screen>&n=<screens>: shows consecutive 2000px screens of the report side by side.
+// Without from, prints the report height at each width. Iframes are used because a browser window cannot be as narrow as a phone.
+const p = new URLSearchParams(location.hash.slice(1)), from = p.get("from"), add = (w, f) => { const e = document.createElement("iframe"); e.style.width = w + "px"; e.onload = () => setTimeout(() => f(e.contentWindow), 500); e.src = p.get("src"); document.body.append(e); };
+if (from === null) for (const w of [1440, 390]) add(w, v => { result.textContent += `HEIGHT ${w} ${v.document.documentElement.scrollHeight};`; });
+else for (let i = 0; i < +p.get("n"); i++) add(+p.get("w"), v => v.scrollTo({ top: (+from + i) * 2000, behavior: "instant" }));
+</script>
