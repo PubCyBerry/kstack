@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/PubCyBerry/kstack/compare/v0.4.0...v0.5.0) (2026-12-31)
+
+
+### Features
+
+* **fluent-output:** 기존 글의 종결어미 유지와 `A가 아니라 B` 제한 규칙 추가 ([#18](https://github.com/PubCyBerry/kstack/issues/18)) ([71f1d97](https://github.com/PubCyBerry/kstack/commit/71f1d97d1585b544b9c8e82a67b885af2d1b4a7e))
+
 ## [0.4.0](https://github.com/PubCyBerry/kstack/compare/v0.3.0...v0.4.0) (2026-12-21)
 
 
