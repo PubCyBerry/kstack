@@ -4,8 +4,8 @@ if ($h.sid -notmatch '^[A-Za-z0-9_-]+$') { exit 0 }
 $reg = "$ArHome/active/$($h.sid)"; if (-not (Test-Path $reg)) { exit 0 }
 function Deny($m) { [Console]::Error.WriteLine("autoresearch: $m"); exit 2 }
 if (-not $h.tool) { Deny 'hook 입력을 해석하지 못했습니다.' }
-$state = ''; $phase = ''; $repo = ''; $trees = @(); $scope = @(); $hide = @((Format-Path $ArHome))
-foreach ($l in Read-Rows $reg) { $k, $v = $l -split '=', 2; switch ($k) { state { $state = $v } phase { $phase = $v } repo { $repo = Format-Path $v } tree { $trees += Format-Path $v } scope { $scope += $v.ToLowerInvariant() } hide { $hide += Format-Path $v } } }
+$state = ''; $phase = ''; $swarm = $false; $repo = ''; $trees = @(); $scope = @(); $hide = @((Format-Path $ArHome))
+foreach ($l in Read-Rows $reg) { $k, $v = $l -split '=', 2; switch ($k) { state { $state = $v } phase { $phase = $v } swarm { $swarm = $true } repo { $repo = Format-Path $v } tree { $trees += Format-Path $v } scope { $scope += $v.ToLowerInvariant() } hide { $hide += Format-Path $v } } }
 if ($h.tool -in 'Read', 'Edit', 'Write', 'NotebookEdit') {
   $p = Format-Path $h.path; if ($p -match '/\.\.(/|$)') { Deny "경로에 '..'를 쓸 수 없습니다." }
   foreach ($x in $hide) { if ($p -eq $x -or $p.StartsWith("$x/")) { Deny '실행기의 기록과 감사용 입력, 봉인 입력은 열람하거나 수정할 수 없습니다.' } }
@@ -94,6 +94,7 @@ if ($h.tool -in 'CronCreate', 'ScheduleWakeup', 'Bash', 'PowerShell', 'Monitor')
     # restore, apply, checkout --, and cherry-pick -n change files, so they must run inside an experiment worktree.
     if (-not $at) { Deny '명령을 실행하는 폴더를 확인하지 못했습니다.' }; if (-not (Test-Under (Format-Path $at) $trees)) { Deny "git $sub은 실험용 worktree 안에서만 실행할 수 있습니다: $trees" }
   }
+  if ($swarm -and $h.agent -and $low -match 'ar\.(?:sh|ps1)["'']?\s+(?:-c\s+(?:"[^"]*"|''[^'']*''|\S+)\s+)?["'']?(contract|attach|qualify|worker|assign|merge|finish|report|close)([^a-z]|$)') { Deny "조정자만 실행할 수 있는 명령입니다: $($Matches[1]). 작업자는 결과를 보고하고, 이 명령은 메인 에이전트가 실행합니다." }
   if ($low -match 'ar\.(sh|ps1)') { [void][IO.Directory]::CreateDirectory("$state/pulse"); Write-Text "$state/pulse/$([guid]::NewGuid())" "$($h.sid)`n" }
 }
 exit 0

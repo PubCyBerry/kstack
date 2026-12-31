@@ -5,6 +5,7 @@
 #   keep     same without minEffect, for audits and for checking changes that were already accepted
 #   pareto   same, and "drop <id>" for each frontier configuration the candidate dominates
 #   -v sd0="key:sd;..." is the spread seen in qualification; it keeps a lucky small sample from looking exact
+#   futile   prints "stop" when the pairs so far already rule out a gain of minEffect; it needs sd0, because a few pairs understate the spread
 #   noise    prints: <pairs needed> <largest |gain|/se>
 function abs(x) { return x < 0 ? -x : x }
 function zfor(k) { return k <= 1 ? 1 : k == 2 ? 1.38 : k == 3 ? 1.58 : k == 4 ? 1.71 : 1.85 }
@@ -39,6 +40,7 @@ END {
     g[k] = sd1[k] / m; v = m > 1 ? (sq[k] - m * g[k] * g[k]) / (m - 1) : 0; if (v < 1e-18) v = 0
     s[k] = sqrt(v); e[k] = (s[k] > floor0[k] ? s[k] : floor0[k]) / sqrt(m); B[k] = sb[k] / m; C[k] = sc[k] / m
     if (mode == "summary") printf "%s %.6g %.6g %.6g %.6g %d %.6g\n", k, B[k], C[k], g[k], e[k], m, s[k]
+    if (mode == "futile") { if (role[k] == "goal" && floor0[k] > 0 && g[k] + 2 * e[k] < min[k] + 0) print "stop"; continue }
     if (mode == "noise") { if (role[k] == "goal") { q = (s[k] / min[k]) ^ 2; q = q > int(q) ? int(q) + 1 : q; if (q > need) need = q } r = e[k] > 0 ? abs(g[k]) / e[k] : (g[k] == 0 ? 0 : 99); if (r > worst) worst = r }
     if (lim[k] != "" && why == "") {
       split(lim[k], L, " "); val = L[2]; r = L[3]
@@ -46,6 +48,7 @@ END {
       if ((L[1] == "max" && x > val + tol) || (L[1] == "min" && x < val - tol)) why = k " 허용 범위 초과: " sprintf("%.4g", x) (L[2] ~ /%/ ? "%" : "") " (" lim[k] ")"
     }
   }
+  if (mode == "futile") exit
   if (mode == "noise") { printf "%d %.3g\n", need, worst; exit }
   if (mode == "summary") exit
   if (why != "") { print "limit " why; exit }

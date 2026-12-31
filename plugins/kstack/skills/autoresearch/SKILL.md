@@ -8,11 +8,11 @@ description: >-
   evaluation code, hidden audit inputs, budgets), keeps every trial in git,
   audits for overfitting, and the run ends with a readable HTML report. Handles
   one metric (hill climbing) or several (Pareto frontier), blind comparison,
-  and parallel agents. Trigger on "autoresearch", "optimize this overnight",
+  model training and simulators, and a swarm of agents led by one orchestrator. Trigger on "autoresearch", "optimize this overnight",
   "keep trying until it gets faster", "run experiments and report", "find the
   best trade-off", and on the Korean phrasings "autoresearch 돌려줘", "성능 최적화
   실험해줘", "메모리 사용량 줄이는 연구해줘", "계속 실험하면서 개선해줘", "정확도 올리는
-  실험 자동으로 돌려줘", "이 가설 검증해줘", "파레토 프런티어 찾아줘". Route elsewhere:
+  실험 자동으로 돌려줘", "이 가설 검증해줘", "파레토 프런티어 찾아줘", "에이전트 여러 개로 autoresearch 해줘". Route elsewhere:
   a single known fix, one-off profiling, literature surveys, code review.
 license: MIT
 compatibility: >-
@@ -41,7 +41,7 @@ metadata:
 
 ## 1. 계약서 작성
 
-1. 저장소의 문서와 관련 코드를 읽고, 무엇을 어떻게 측정할지 정한다. `references/designing-evals.md`를 먼저 읽는다.
+1. 저장소의 문서와 관련 코드를 읽고, 무엇을 어떻게 측정할지 정한다. `references/designing-evals.md`를 먼저 읽는다. 시뮬레이터, GPU 학습, 컨테이너처럼 준비가 필요한 환경에서 측정하거나 환경부터 만들어야 하면 `references/environments.md`도 읽는다.
 2. `ar.sh init <이름>`을 실행하고, 출력된 worktree로 이동한다.
 3. `.autoresearch/` 안의 `contract.conf`, `measure.sh`, `worse.sh`, `cheat.sh`를 작성한다. 연구 과제에는 `worse.sh`와 `cheat.sh`가 필요하지 않다.
    - 지표가 하나이면 개선 추이를, 둘 이상이면 파레토 프런티어를 찾는다. 사용자가 여러 지표를 말하면 하나의 점수로 합치지 않는다.
@@ -57,7 +57,7 @@ metadata:
 예산이 남아 있는 동안 사용자에게 묻지 않고 계속한다.
 
 1. `ar.sh status`로 결과와 교훈을 확인한다.
-2. 가설 하나를 정한다. 효과가 클 것으로 예상되고 아직 시도하지 않은 접근 방식을 우선한다. 측정 결과로 병목을 확인하고, 필요하면 인터넷에서 자료를 찾는다. 성능에 필요한 기능과 코드는 라이선스를 이유로 제외하지 않는다. 가져온 출처만 `--source`에 기록하며, 대응 방안은 사용자가 결과를 본 뒤 판단한다.
+2. 가설 하나를 정한다. 효과가 클 것으로 예상되고 아직 시도하지 않은 접근 방식을 우선한다. 측정 결과와 `trial`이 출력한 측정 로그 폴더에서 병목과 실패 원인을 확인하고, 필요하면 인터넷에서 자료를 찾는다. 성능에 필요한 기능과 코드는 라이선스를 이유로 제외하지 않는다. 가져온 출처만 `--source`에 기록하며, 대응 방안은 사용자가 결과를 본 뒤 판단한다.
 3. 수정 범위 안에서 변경 하나만 구현한다. 여러 변경을 섞으면 원인을 구분할 수 없다.
 4. `ar.sh trial --approach <접근 방식> --title <변경 내용> --why <가설과 예상 효과>`를 실행한다. commit, 병합, 되돌리기는 실행기가 처리한다.
 5. 다음 시도에 도움이 되는 사실만 `ar.sh note`로 기록한다.
@@ -72,7 +72,8 @@ metadata:
 | 버린 변경의 재사용 | `git show refs/autoresearch/<이름>/trials/0007`, `git cherry-pick -n <commit>` |
 | 다른 세션에서 재개 | worktree에서 `ar.sh attach`를 실행하고 다시 승인받음 |
 | guard가 명령을 거부 | 우회하지 않고 메시지에서 안내하는 방법을 사용. 규칙 때문에 목표를 달성할 수 없으면 사용자에게 알림 |
-| 에이전트 여러 개 | `references/swarm.md`를 따름 |
+| 판정 전에 동작이나 로그 확인 | `ar.sh probe`로 한 번만 측정. 시도로 계산하지 않음 |
+| 에이전트 여러 개(`budget.workers`가 2 이상) | 메인 에이전트가 조정자를 맡아 `references/swarm.md`를 따름. 아래의 종료 절차도 조정자가 수행 |
 
 사용자는 실행기가 시도마다 갱신하는 진행 보고서를 볼 수 있다. `status`에 경로가 나온다. 첫 시도가 끝나면 이 경로를 한 번 알려 준다.
 
