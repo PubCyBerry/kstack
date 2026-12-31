@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createOutputMeter } from "../extensions/output-speed/meter.js";
-import { STATUS_KEY, formatDuration, formatRate, liveText, finalText, setupOutputSpeed } from "../extensions/output-speed/index.js";
+import {
+  NO_OUTPUT_TEXT,
+  READY_TEXT,
+  STATUS_KEY,
+  WAITING_TEXT,
+  finalText,
+  formatDuration,
+  formatRate,
+  liveText,
+  setupOutputSpeed,
+} from "../extensions/output-speed/index.js";
 
 function createClock() {
   let value = 0;
@@ -71,18 +81,19 @@ test("finish returns null when there was no output", () => {
   assert.equal(meter.finish({ tokens: 0, at: 1000, durationMs: 500 }), null);
 });
 
-test("formatters show estimated markers and readable durations", () => {
+test("formatters label every value and keep estimated markers", () => {
   assert.equal(formatRate(0), "0.0");
   assert.equal(formatRate(42.34), "42.3");
   assert.equal(formatRate(142.6), "143");
   assert.equal(formatDuration(400), "0.4s");
   assert.equal(formatDuration(65_000), "1m 05s");
-  assert.equal(liveText({ tps: 42.34 }), "~42.3 tok/s");
-  assert.equal(liveText({ tps: 0 }), "0.0 tok/s");
+  assert.equal(liveText({ tps: 42.34 }), "Output speed: ~42.3 tok/s (2s rolling estimate)");
+  assert.equal(liveText({ tps: 0 }, 1000), "Output speed: 0.0 tok/s (1s rolling estimate)");
+  assert.equal(liveText({ tps: 10 }, 1500), "Output speed: ~10.0 tok/s (1.5s rolling estimate)");
   assert.equal(finalText({ tps: 42.34, tokens: 512, elapsedMs: 11300, estimated: false }),
-    "42.3 tok/s | 512 tok | 11.3s");
+    "Output speed: 42.3 tok/s | Output tokens: 512 | Decode time: 11.3s");
   assert.equal(finalText({ tps: 5, tokens: 1, elapsedMs: 200, estimated: true }),
-    "~5.0 tok/s | ~1 tok | 0.2s");
+    "Output speed: ~5.0 tok/s | Output tokens: ~1 | Decode time: 0.2s (estimated)");
 });
 
 function setupExtension() {
@@ -120,23 +131,25 @@ function setupExtension() {
   return { clock, handlers, statuses, intervals, tick, status, emit, assistant, ctx };
 }
 
-test("streams live estimates every refresh tick and finalizes with provider tokens", () => {
+test("streams labeled live estimates every refresh tick and finalizes with provider tokens", () => {
   const app = setupExtension();
   app.emit("session_start", { type: "session_start" });
-  app.statuses.length = 0;
+  assert.equal(app.status(), READY_TEXT);
 
   app.emit("message_start", { message: app.assistant() });
+  assert.equal(app.status(), WAITING_TEXT);
+
   app.clock.set(100);
   app.emit("message_update", {
     message: app.assistant(),
     assistantMessageEvent: { type: "text_delta", delta: "hello world" },
   });
   assert.equal(app.intervals.size, 1);
-  assert.equal(app.status(), undefined);
+  assert.equal(app.status(), WAITING_TEXT);
 
   app.clock.set(200);
   app.tick();
-  assert.equal(app.status(), "~27.5 tok/s");
+  assert.equal(app.status(), "Output speed: ~27.5 tok/s (1s rolling estimate)");
 
   app.clock.set(300);
   app.emit("message_update", {
@@ -145,23 +158,24 @@ test("streams live estimates every refresh tick and finalizes with provider toke
   });
   app.clock.set(400);
   app.tick();
-  assert.equal(app.status(), "~17.5 tok/s");
+  assert.equal(app.status(), "Output speed: ~17.5 tok/s (1s rolling estimate)");
   assert.equal(app.intervals.size, 1);
 
   app.clock.set(500);
   app.emit("message_end", {
     message: app.assistant({ usage: { output: 8 }, durationMs: 400 }),
   });
-  assert.equal(app.status(), "20.0 tok/s | 8 tok | 0.4s");
+  assert.equal(app.status(), "Output speed: 20.0 tok/s | Output tokens: 8 | Decode time: 0.4s");
   assert.equal(app.intervals.size, 0);
+  assert.equal(app.statuses.some(text => text === undefined), false);
 });
 
-test("falls back to estimated totals, ignores other events and cleans up on shutdown", () => {
+test("keeps the status row present through waiting, estimation and shutdown", () => {
   const app = setupExtension();
   app.emit("session_start", { type: "session_start" });
-  app.statuses.length = 0;
-
   app.emit("message_start", { message: { role: "user" } });
+  assert.equal(app.status(), READY_TEXT);
+
   app.clock.set(600);
   app.emit("message_update", {
     message: app.assistant(),
@@ -170,10 +184,10 @@ test("falls back to estimated totals, ignores other events and cleans up on shut
   assert.equal(app.intervals.size, 1);
   app.clock.set(700);
   app.tick();
-  assert.equal(app.status(), "~10.0 tok/s");
+  assert.equal(app.status(), "Output speed: ~10.0 tok/s (1s rolling estimate)");
 
   app.emit("message_start", { message: app.assistant() });
-  assert.equal(app.status(), undefined);
+  assert.equal(app.status(), WAITING_TEXT);
   assert.equal(app.intervals.size, 0);
 
   app.clock.set(800);
@@ -183,14 +197,15 @@ test("falls back to estimated totals, ignores other events and cleans up on shut
   });
   app.clock.set(900);
   app.tick();
-  assert.equal(app.status(), "~5.0 tok/s");
+  assert.equal(app.status(), "Output speed: ~5.0 tok/s (1s rolling estimate)");
   app.emit("message_end", { message: { role: "toolResult" } });
   assert.equal(app.intervals.size, 1);
 
   app.clock.set(1000);
   app.emit("message_end", { message: app.assistant({ usage: { output: 0 } }) });
-  assert.equal(app.status(), "~5.0 tok/s | ~1 tok | 0.2s");
+  assert.equal(app.status(), "Output speed: ~5.0 tok/s | Output tokens: ~1 | Decode time: 0.2s (estimated)");
   assert.equal(app.intervals.size, 0);
+  assert.equal(app.statuses.slice(0, -1).includes(undefined), false);
 
   app.clock.set(1100);
   app.emit("message_update", {
@@ -203,11 +218,9 @@ test("falls back to estimated totals, ignores other events and cleans up on shut
   assert.equal(app.status(), undefined);
 });
 
-test("clears status for an empty response and skips rendering without UI", () => {
+test("shows a labeled empty result instead of collapsing the footer row", () => {
   const app = setupExtension();
   app.emit("session_start", { type: "session_start" });
-  app.statuses.length = 0;
-
   app.emit("message_start", { message: app.assistant() });
   app.emit("message_update", {
     message: app.assistant(),
@@ -215,15 +228,16 @@ test("clears status for an empty response and skips rendering without UI", () =>
   });
   assert.equal(app.intervals.size, 0);
   app.emit("message_end", { message: app.assistant({ usage: { output: 0 } }) });
-  assert.equal(app.status(), undefined);
+  assert.equal(app.status(), NO_OUTPUT_TEXT);
   assert.equal(app.intervals.size, 0);
+  assert.equal(app.statuses.includes(undefined), false);
 
   const handlers = {};
   setupOutputSpeed({ on: (name, handler) => { handlers[name] = handler; } }, {
-    hasUI: false,
     scheduler: { setInterval() { throw new Error("should not schedule"); }, clearInterval() {} },
   });
   const ctx = { hasUI: false, ui: { setStatus() { throw new Error("should not render"); } } };
+  handlers.session_start({ type: "session_start" }, ctx);
   handlers.message_start({ message: { role: "assistant" } }, ctx);
   handlers.message_update({
     message: { role: "assistant" },

@@ -1,6 +1,9 @@
 import { DEFAULT_REFRESH_MS, DEFAULT_WINDOW_MS, createOutputMeter } from "./meter.js";
 
 export const STATUS_KEY = "kstack.output-speed";
+export const READY_TEXT = "Output speed: no response yet";
+export const WAITING_TEXT = "Output speed: waiting for first token...";
+export const NO_OUTPUT_TEXT = "Output speed: no output tokens";
 const DELTA_TYPES = new Set(["text_delta", "thinking_delta", "toolcall_delta"]);
 
 export function formatRate(tps) {
@@ -16,14 +19,20 @@ export function formatDuration(ms) {
   return `${minutes}m ${String(rest).padStart(2, "0")}s`;
 }
 
-export function liveText(sample) {
-  const tps = formatRate(sample.tps);
-  return sample.tps > 0 ? `~${tps} tok/s` : `${tps} tok/s`;
+function formatWindow(ms) {
+  const seconds = ms / 1000;
+  return Number.isInteger(seconds) ? `${seconds}s` : `${seconds.toFixed(1)}s`;
+}
+
+export function liveText(sample, windowMs = DEFAULT_WINDOW_MS) {
+  const mark = sample.tps > 0 ? "~" : "";
+  return `Output speed: ${mark}${formatRate(sample.tps)} tok/s (${formatWindow(windowMs)} rolling estimate)`;
 }
 
 export function finalText(result) {
   const mark = result.estimated ? "~" : "";
-  return `${mark}${formatRate(result.tps)} tok/s | ${mark}${result.tokens} tok | ${formatDuration(result.elapsedMs)}`;
+  const estimated = result.estimated ? " (estimated)" : "";
+  return `Output speed: ${mark}${formatRate(result.tps)} tok/s | Output tokens: ${mark}${result.tokens} | Decode time: ${formatDuration(result.elapsedMs)}${estimated}`;
 }
 
 export function setupOutputSpeed(pi, {
@@ -65,7 +74,7 @@ export function setupOutputSpeed(pi, {
         stopTimer();
         return;
       }
-      render(lastCtx, liveText(meter.sample(now())));
+      render(lastCtx, liveText(meter.sample(now()), windowMs));
     }, refreshMs);
     timer?.unref?.();
   }
@@ -79,7 +88,7 @@ export function setupOutputSpeed(pi, {
 
   pi.on("session_start", (_event, ctx) => {
     reset();
-    render(ctx, undefined, true);
+    render(ctx, READY_TEXT, true);
   });
 
   pi.on("session_shutdown", (_event, ctx) => {
@@ -93,7 +102,7 @@ export function setupOutputSpeed(pi, {
     reset();
     active = true;
     lastCtx = ctx;
-    render(ctx, undefined);
+    render(ctx, WAITING_TEXT);
   });
 
   pi.on("message_update", (event, ctx) => {
@@ -121,7 +130,7 @@ export function setupOutputSpeed(pi, {
       at: now(),
       durationMs: message.durationMs,
     });
-    render(ctx ?? lastCtx, result ? finalText(result) : undefined);
+    render(ctx ?? lastCtx, result ? finalText(result) : NO_OUTPUT_TEXT);
     lastCtx = null;
   });
 }
